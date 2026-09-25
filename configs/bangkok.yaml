@@ -1,0 +1,102 @@
+# =====================================================================
+# Cấu hình pipeline cho thành phố CHÍNH (main city): Bangkok
+# TODO: Copy file này thành configs/<thanh_pho_khac>.yaml và sửa các trường
+#       tương ứng khi đổi thành phố phân tích chính.
+# =====================================================================
+
+project:
+  name: "airbnb_bangkok"        # TODO: Tên project (dùng làm tiền tố file output)
+  seed: 42                      # Seed cố định để đảm bảo tái lập (reproducibility)
+
+paths:
+  raw_dir: "data/raw"           # Dữ liệu gốc tải về — KHÔNG BAO GIỜ sửa đổi
+  processed_dir: "data/processed"  # KPI, kết quả LLM/baseline (parquet/csv)
+  samples_dir: "data/samples"   # Hand labels (≥100 nhãn) để đánh giá
+  figures_dir: "figures"        # Hình vẽ tự sinh
+  reports_dir: "reports"        # Báo cáo QA, chi phí LLM, v.v.
+
+city:
+  # Thành phố chính — phân tích đầy đủ (QA, KPI, LLM, viz)
+  main:
+    name: "bangkok"
+    country: "thailand"
+    # Đơn vị tiền tệ của thành phố chính (dùng cho nhãn trục/bảng biểu)
+    currency: "THB"
+    # 4 snapshot theo quý của Inside Airbnb (mới nhất trước)
+    # TODO: Cập nhật các mốc snapshot theo dữ liệu thực tế trên insideairbnb.com
+    snapshots: ["2025-06", "2025-03", "2024-12", "2024-09"]
+    base_url: "https://data.insideairbnb.com/thailand/central-thailand/bangkok"
+
+  # Thành phố đối chứng — CHỈ tính KPI tổng hợp để so sánh
+  control:
+    name: "hanoi"
+    country: "vietnam"
+    snapshots: ["2025-06", "2025-03", "2024-12", "2024-09"]
+    base_url: "https://data.insideairbnb.com/vietnam/hanoi/hanoi"
+
+download:
+  # Các bảng cần tải cho MỖI snapshot của thành phố chính
+  tables:
+    - "listings.csv.gz"
+    - "calendar.csv.gz"
+    - "reviews.csv.gz"
+  # File geojson (chỉ 1 bản mới nhất cho mỗi thành phố)
+  geojson: "neighbourhoods.geojson"
+  # Timeout (giây) và số lần thử lại khi tải
+  timeout_seconds: 120
+  max_retries: 3
+
+qa:
+  # TODO: Bổ sung/điều chỉnh các luật QA (rule-based) theo yêu cầu môn học
+  rules:
+    - "row_count"              # Số dòng mỗi bảng > 0 và ổn định giữa các snapshot
+    - "id_uniqueness"          # listing_id không trùng trong listings
+    - "price_range"            # Giá hợp lệ (0 < price, không âm, không quá lớn bất thường)
+    - "missing_columns"        # Các cột bắt buộc không bị thiếu
+    - "duplicate_reviews"      # review_id không trùng
+
+kpi:
+  # TODO: Liệt kê đầy đủ các KPI nhóm định tính; mỗi KPI có tên + mô tả ngắn
+  metrics:
+    - name: "median_price"
+      description: "Giá trung vị mỗi đêm theo snapshot"
+    - name: "occupancy_rate"
+      description: "Tỷ lệ đêm có khách (từ calendar, quy ước 90 ngày)"
+    - name: "listing_growth"
+      description: "Tăng trưởng số listing giữa các snapshot"
+    - name: "review_activity"
+      description: "Số review mới theo tháng"
+
+llm:
+  # TODO: Điền model Gemini nhóm đăng ký dùng (ví dụ gemini-2.0-flash)
+  model: "gemini-2.0-flash"
+  # Số review gửi LLM mỗi lần gọi (batch) — TODO: tinh chỉnh để tiết kiệm chi phí
+  batch_size: 10
+  # Số review lấy mẫu để chạy LLM (chạy thử nhỏ trước khi chạy lớn)
+  max_reviews: 1000
+  # Đường dẫn cache để chạy lại không tốn phí
+  cache_file: "data/processed/llm_results.parquet"
+  # TODO: Ghi lại ngân sách/giới hạn chi phí của nhóm
+  max_cost_usd: 5.0
+
+baseline:
+  # Baseline KHÔNG dùng LLM (regex + từ điển sentiment)
+  enabled: true
+  # TODO: Bổ sung từ điển sentiment tiếng Việt/Anh nếu review cần phân loại ngôn ngữ
+  lexicon_file: "data/processed/sentiment_lexicon.csv"
+
+evaluate:
+  # File hand labels (≥100 nhãn) dùng làm chuẩn vàng
+  # TODO: Điền tên file hand labels thật của nhóm
+  hand_labels_file: "data/samples/hand_labels.csv"
+  # Các chỉ số đánh giá
+  metrics: ["accuracy", "precision", "recall", "f1"]
+
+viz:
+  # 4 nhóm hình: không gian, thời gian, so sánh main vs control, phân tích LLM
+  # TODO: Liệt kê/bổ sung các hình cụ thể nhóm muốn vẽ
+  groups:
+    - "spatial"      # Bản đồ giá/theo khu vực (geojson + geopandas)
+    - "temporal"     # Xu hướng theo snapshot/tháng
+    - "comparison"   # So sánh main city vs control city
+    - "llm"          # Kết quả phân tích review bằng LLM

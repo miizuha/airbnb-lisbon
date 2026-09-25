@@ -1,0 +1,24 @@
+# Dữ liệu gốc & đã xử lý (tải lại bằng pipeline, không commit lên repo)
+data/raw/
+data/processed/
+# Hand labels thì VẪN commit (data/samples/ không bị bỏ qua)
+
+# Môi trường ảo
+.venv/
+venv/
+
+# Bí mật — API key
+.env
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.ipynb_checkpoints/
+
+# File key / chứng từ khác (nếu có)
+*.key
+
+# Hệ điều hành / editor
+.DS_Store
+Thumbs.db

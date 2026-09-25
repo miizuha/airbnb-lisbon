@@ -1,0 +1,15 @@
+review_id,label,note
+# TODO (cả nhóm): Gán tay nhãn cho >= 100 review theo schema dưới đây.
+#   - review_id : id review trong reviews.csv.gz (đọc bằng dtype=str).
+#   - label     : một trong {pos, neg, neutral}.
+#   - note      : ghi chú ngắn (tuỳ chọn) — vì sao gán nhãn này.
+# Quy ước gán nhãn (TODO: nhóm thống nhất và ghi rõ):
+#   pos     : review khen chủ yếu (sạch, vị trí tốt, chủ nhà thân thiện...)
+#   neg     : review chê chủ yếu (bẩn, ồn, sai quảng cáo...)
+#   neutral : khó phân biệt / chỉ mô tả trung tính.
+# Lưu ý: mỗi review nên được 2 thành viên gán độc lập để đo độ nhất quán
+# (inter-rater agreement); nếu 2 người khác nhau thì họp để thống nhất.
+# Các dòng dưới đây là VÍ DỤ mẫu — XOÁ khi bắt đầu gán nhãn thật.
+1001,pos,"Sạch sẽ, chủ nhà thân tiện, gần BTS"
+1002,neg,"Phòng ồn, không giống hình quảng cáo"
+1003,neutral,"Check-in tự động, giao xe máy có phí"

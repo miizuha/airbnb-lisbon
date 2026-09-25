@@ -1,0 +1,64 @@
+# Hướng dẫn dùng GitHub để làm việc nhóm
+
+## 1. Chuẩn bị ban đầu
+
+*Tạo tài khoản và cài đặt:*
+- Mỗi thành viên tạo tài khoản tại [github.com](https://github.com)
+- Cài Git về máy: [git-scm.com](https://git-scm.com)
+- Cấu hình Git lần đầu:
+git config --global user.name "Tên của bạn"
+git config --global user.email "email@example.com"
+
+*Tạo repository và thêm thành viên:*
+- Một người tạo repo (nên để *Private* nếu là bài tập/dự án nội bộ)
+- Vào *Settings → Collaborators → Add people* để mời thành viên
+
+## 2. Quy trình làm việc cơ bản
+
+*Clone repo về máy:*
+git clone https://github.com/username/ten-repo.git
+
+*Vòng lặp làm việc hằng ngày:*
+git pull              # 1. Lấy code mới nhất về trước khi làm
+# ... code, chỉnh sửa ...
+git add .             # 2. Thêm thay đổi
+git commit -m "Mô tả ngắn gọn việc vừa làm"
+git push              # 3. Đẩy lên GitHub
+
+## 3. Dùng Branch để tránh xung đột (quan trọng!)
+
+Mỗi người/tính năng nên làm trên một *nhánh riêng*, không code trực tiếp vào main:
+
+git checkout -b feature/trang-login   # Tạo nhánh mới
+# ... làm việc, commit ...
+git push origin feature/trang-login   # Đẩy nhánh lên GitHub
+
+Sau đó lên GitHub tạo *Pull Request (PR)* → nhờ bạn trong nhóm review → *Merge* vào main.
+
+## 4. Xử lý conflict (xung đột)
+
+Khi 2 người sửa cùng 1 đoạn code, Git sẽ báo conflict khi merge:
+git pull           # Gặp conflict
+# Mở file, tìm các dấu <<<<<<< ======= >>>>>>>
+# Sửa lại cho đúng, giữ phần code cần thiết
+git add .
+git commit -m "Fix conflict"
+git push
+💡 *Mẹo tránh conflict:* thường xuyên git pull, mỗi người phụ trách file/module riêng, commit nhỏ và thường xuyên.
+
+## 5. Các tính năng GitHub hỗ trợ nhóm
+
+| Tính năng | Công dụng |
+|-----------|-----------|
+| *Issues* | Giao việc, báo bug, theo dõi tiến độ |
+| *Projects* | Bảng Kanban (To do / Doing / Done) |
+| *Pull Requests* | Review code trước khi gộp |
+| *Wiki / README.md* | Viết tài liệu hướng dẫn chạy dự án |
+
+## 6. Quy tắc nhóm nên thống nhất
+
+1. ❌ Không push trực tiếp lên main
+2. ✅ Commit message rõ ràng: feat: thêm trang login, fix: sửa lỗi đăng nhập
+3. ✅ Pull code trước khi bắt đầu làm mỗi ngày
+4. ✅ Review PR của nhau trước khi merge
+5. ✅ Thêm file .gitignore (bỏ qua node_modules, file môi trường...)
