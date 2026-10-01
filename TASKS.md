@@ -5,12 +5,13 @@
 
 ## Thông tin nhóm
 
-| Slot | Họ tên | MSSV | GitHub / liên hệ |
-|------|--------|------|------------------|
-| Member 1 | _TODO_ | _TODO_ | _TODO_ |
-| Member 2 | _TODO_ | _TODO_ | _TODO_ |
-| Member 3 | _TODO_ | _TODO_ | _TODO_ |
-| Member 4 | _TODO_ | _TODO_ | _TODO_ |
+
+| Slot     | Họ tên | MSSV   | GitHub / liên hệ |
+| ---------- | ---------- | -------- | -------------------- |
+| Member 1 | _TODO_   | _TODO_ | _TODO_             |
+| Member 2 | _TODO_   | _TODO_ | _TODO_             |
+| Member 3 | _TODO_   | _TODO_ | _TODO_             |
+| Member 4 | _TODO_   | _TODO_ | _TODO_             |
 
 ## Thành phố phân tích
 
@@ -21,29 +22,31 @@
 
 ## Phân công theo module
 
-| # | Module / việc | Người phụ trách | Hạn | Trạng thái |
-|---|---------------|-----------------|-----|------------|
-| 1 | Khung dự án, README, cấu hình YAML | Member 1 | tuần 1 | ✅ |
-| 2 | `src/download.py` — tải 4 snapshot × 3 bảng + geojson | _TODO_ | _TODO_ | ⬜ |
-| 3 | `src/qa.py` — các luật QA + `reports/qa_report.csv` | _TODO_ | _TODO_ | ⬜ |
-| 4 | `src/kpi.py` — tính KPI main + control city | _TODO_ | _TODO_ | ⬜ |
-| 5 | `src/llm.py` — Gemini API, Pydantic schema, cache, chi phí | _TODO_ | _TODO_ | ⬜ |
-| 6 | `src/baseline.py` — regex + từ điển sentiment | _TODO_ | _TODO_ | ⬜ |
-| 7 | Hand labels ≥ 100 nhãn (`data/samples/hand_labels.csv`) | _cả nhóm_ | _TODO_ | ⬜ |
-| 8 | `src/evaluate.py` — accuracy/precision/recall/f1 | _TODO_ | _TODO_ | ⬜ |
-| 9 | `src/viz.py` — 4 nhóm hình (spatial/temporal/comparison/llm) | _TODO_ | _TODO_ | ⬜ |
-| 10 | `run_pipeline.py` — nối các bước, chạy 1 lệnh | Member 1 | _TODO_ | 🔄 |
-| 11 | Kiểm tra tái lập (chạy 2 lần ra số giống nhau) | _TODO_ | _TODO_ | ⬜ |
-| 12 | `AI_USAGE.md` — ghi việc dùng AI (suốt dự án) | _cả nhóm_ | liên tục | 🔄 |
+
+| #  | Module / việc                                                                     | Người phụ trách | Hạn       | Trạng thái |
+| ---- | ------------------------------------------------------------------------------------ | --------------------- | ------------ | -------------- |
+| 1  | Khung dự án, README                                                              | Member 1            | tuần 1    | ✅           |
+| 2  | `src/download.py` — tải 4 snapshot × 3 bảng + geojson / check cấu hình Yaml | Long / Kiến Anh    | 05/10/2026 | ⬜           |
+| 3  | `src/qa.py` — các luật QA + `reports/qa_report.csv`                             | _TODO_              | _TODO_     | ⬜           |
+| 4  | `src/kpi.py` — tính KPI main + control city                                      | _TODO_              | _TODO_     | ⬜           |
+| 5  | `src/llm.py` — Gemini API, Pydantic schema, cache, chi phí                       | _TODO_              | _TODO_     | ⬜           |
+| 6  | `src/baseline.py` — regex + từ điển sentiment                                  | _TODO_              | _TODO_     | ⬜           |
+| 7  | Hand labels ≥ 100 nhãn (`data/samples/hand_labels.csv`)                          | _cả nhóm_         | _TODO_     | ⬜           |
+| 8  | `src/evaluate.py` — accuracy/precision/recall/f1                                  | _TODO_              | _TODO_     | ⬜           |
+| 9  | `src/viz.py` — 4 nhóm hình (spatial/temporal/comparison/llm)                    | _TODO_              | _TODO_     | ⬜           |
+| 10 | `run_pipeline.py` — nối các bước, chạy 1 lệnh                               | Member 1            | _TODO_     | 🔄           |
+| 11 | Kiểm tra tái lập (chạy 2 lần ra số giống nhau)                              | _TODO_              | _TODO_     | ⬜           |
+| 12 | `AI_USAGE.md` — ghi việc dùng AI (suốt dự án)                                | _cả nhóm_         | liên tục | 🔄           |
 
 ## Các mốc (milestone)
 
-| Mốc | Nội dung | Hạn | Trạng thái |
-|-----|----------|-----|------------|
-| M1 | Khung dự án + tải được dữ liệu | _TODO_ | 🔄 |
-| M2 | QA + KPI hoàn chỉnh | _TODO_ | ⬜ |
-| M3 | LLM + baseline + đánh giá | _TODO_ | ⬜ |
-| M4 | Trực quan hoá + báo cáo cuối | _TODO_ | ⬜ |
+
+| Mốc | Nội dung                              | Hạn   | Trạng thái |
+| ------ | ---------------------------------------- | -------- | -------------- |
+| M1   | Khung dự án + tải được dữ liệu | _TODO_ | 🔄           |
+| M2   | QA + KPI hoàn chỉnh                  | _TODO_ | ⬜           |
+| M3   | LLM + baseline + đánh giá           | _TODO_ | ⬜           |
+| M4   | Trực quan hoá + báo cáo cuối      | _TODO_ | ⬜           |
 
 ---
 
