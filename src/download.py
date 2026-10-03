@@ -4,7 +4,7 @@ Cấu trúc URL của Inside Airbnb (chuẩn cũ, trước ~07/2024):
     {base_url}/{snapshot}/data/listings.csv.gz
     {base_url}/{snapshot}/data/calendar.csv.gz
     {base_url}/{snapshot}/data/reviews.csv.gz
-    {base_url}/{snapshot}/visualisation/neighbourhoods.geojson
+    {base_url}/{snapshot}/visualisations/neighbourhoods.geojson
 
 Chuẩn mới (sau ~07/2024) đặt file trực tiếp:
     {base_url}/{snapshot}/listings.csv.gz ...
@@ -30,10 +30,39 @@ logger = logging.getLogger(__name__)
 # Chuẩn đường dẫn trên server Inside Airbnb
 _DATA_SUBPATH_LEGACY = "data/{table}"
 _DATA_SUBPATH_NEW = "{table}"
-_GEOJSON_SUBPATH = "visualisation/neighbourhoods.geojson"
+_GEOJSON_SUBPATH = "visualisations/neighbourhoods.geojson"
 
 _CHUNK_SIZE = 1024 * 1024  # 1 MB mỗi lần đọc khi stream
 
+def working_url(candidates: list[str], timeout: int = 5) -> str:
+    if not candidates:
+        raise ValueError
+    errors = []
+    for url in candidates:
+        try:
+            with requests.head(
+                url,
+                allow_redirects=True,
+                timeout=timeout,
+            ) as response:
+                status = response.status_code
+                if status == 200:
+                    return url
+            if status in (405, 501):
+                with requests.get(
+                    url,
+                    allow_redirects=True,
+                    timeout=timeout,
+                    stream=True,
+                    headers={"Range": "bytes=0-0"},
+                ) as response:
+                    status = response.status_code
+                    if status in (200, 206):
+                        return url
+            errors.append(f"{url}: HTTP {status}")
+        except requests.RequestException as exc:
+            errors.append(f"{url}: {exc}")
+    raise RuntimeError
 
 def build_urls(base_url: str, snapshot: str, tables: list[str], geojson_name: str) -> dict[str, str]:
     """Dựng dict {tên file lưu: URL tải} cho một snapshot.
@@ -50,12 +79,23 @@ def build_urls(base_url: str, snapshot: str, tables: list[str], geojson_name: st
     TODO: Kiểm tra cả 2 chuẩn đường dẫn (legacy và mới) bằng HEAD request
           rồi trả về URL hoạt động.
     """
-    urls: dict[str, str] = {}
+    root = f"{base_url.rstrip('/')}/{snapshot}"
+    urls = {}
     for table in tables:
-        urls[table] = f"{base_url}/{snapshot}/{table}"
-    urls[geojson_name] = f"{base_url}/{snapshot}/{_GEOJSON_SUBPATH}"
+        candidates = [
+            f"{root}/{_DATA_SUBPATH_LEGACY.format(table=table)}",
+            f"{root}/{_DATA_SUBPATH_NEW.format(table=table)}",
+            f"{root}/visualisations/{table}",
+        ]
+        urls[table] = working_url(candidates)
+    geojson_path = _GEOJSON_SUBPATH.format(
+        geojson_name=geojson_name
+    )
+    urls[geojson_name] = working_url([
+        f"{root}/{geojson_path}",
+        f"{root}/{geojson_name}",
+    ])
     return urls
-
 
 def download_file(url: str, dest: Path, timeout: int = 120, max_retries: int = 3) -> Path:
     """Tải một file về đích, có retry và skip nếu đã tồn tại.
