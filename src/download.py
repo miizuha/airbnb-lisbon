@@ -34,7 +34,7 @@ _GEOJSON_SUBPATH = "visualisations/neighbourhoods.geojson"
 
 _CHUNK_SIZE = 1024 * 1024  # 1 MB mỗi lần đọc khi stream
 
-def working_url(candidates: list[str], timeout: int = 5) -> str:
+def working_url(candidates: list[str], timeout: int = 15) -> str:
     if not candidates:
         raise ValueError
     errors = []
@@ -62,14 +62,14 @@ def working_url(candidates: list[str], timeout: int = 5) -> str:
             errors.append(f"{url}: HTTP {status}")
         except requests.RequestException as exc:
             errors.append(f"{url}: {exc}")
-    raise RuntimeError
+    raise RuntimeError("Không có URL nào hoạt động:\n  " + "\n  ".join(errors))
 
 def build_urls(base_url: str, snapshot: str, tables: list[str], geojson_name: str) -> dict[str, str]:
     """Dựng dict {tên file lưu: URL tải} cho một snapshot.
 
     Args:
-        base_url: URL gốc của thành phố (ví dụ https://data.insideairbnb.com/.../bangkok).
-        snapshot: Mốc snapshot dạng "YYYY-MM".
+        base_url: URL gốc của thành phố (ví dụ https://data.insideairbnb.com/.../lisbon).
+        snapshot: Mốc snapshot dạng "YYYY-MM-DD".
         tables: Danh sách các bảng, ví dụ ["listings.csv.gz", ...].
         geojson_name: Tên file geojson ("neighbourhoods.geojson").
 
