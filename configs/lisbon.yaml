@@ -24,16 +24,15 @@ city:
     currency: "EUR"
     # 4 snapshot theo quý của Inside Airbnb (mới nhất trước)
     # TODO: Cập nhật các mốc snapshot theo dữ liệu thực tế trên insideairbnb.com
-    snapshots: ["2026-06-23", "2026-03-26", "2025-12-25", "2025-09-21"] # Đã sửa Snapshot theo đúng định dạng YYYY-MM-DD
+    snapshots: ["2026-06", "2026-03", "2025-12", "2025-09"]
     base_url: "https://data.insideairbnb.com/portugal/lisbon/lisbon"
 
   # Thành phố đối chứng — CHỈ tính KPI tổng hợp để so sánh
   control:
     name: "porto"
     country: "portugal"
-    snapshots: ["2026-06-23", "2026-03-26", "2025-12-25", "2025-09-21"] # Đã sửa Snapshot theo đúng định dạng YYYY-MM-DD
+    snapshots: ["2026-06", "2026-03", "2025-12", "2025-09"]
     base_url: "https://data.insideairbnb.com/portugal/norte/porto"
-    tables: ["listings.csv.gz", "calendar.csv.gz"]
 
 download:
   # Các bảng cần tải cho MỖI snapshot của thành phố chính
