@@ -103,14 +103,94 @@ def check_id_uniqueness(ids: list[str] | Any, snapshot: str, table: str) -> QARe
     raise NotImplementedError("TODO: check_id_uniqueness() chưa được triển khai.")
 
 
+def _load(path: Path, table: str) -> tuple[pd.DataFrame | None, list[str], int]:
+    """Đọc header trước, rồi chỉ đọc các cột cần thiết.
+
+    Returns:
+        (df, header, n_rows). Với calendar (rất nặng) df là None; chỉ đếm dòng
+        theo chunk để tiết kiệm RAM.
+    """
+    header = list(pd.read_csv(path, nrows=0).columns)
+
+    if table.startswith("calendar"):
+        use = [c for c in ("listing_id",) if c in header] or header[:1]
+        n_rows = 0
+        for chunk in pd.read_csv(path, usecols=use, dtype=str, chunksize=_CALENDAR_CHUNK):
+            n_rows += len(chunk)
+        return None, header, n_rows
+
+    if table.startswith("listings"):
+        want = ["id", "price", "neighbourhood_cleansed"]
+    else:  # reviews
+        want = ["id", "listing_id", "reviewer_id", "date", "comments"]
+    use = [c for c in want if c in header]
+    # id, listing_id, reviewer_id, price đều đọc dạng chuỗi (tránh làm tròn id lớn)
+    dtype = {c: str for c in ("id", "listing_id", "reviewer_id", "price") if c in use}
+    df = pd.read_csv(path, usecols=use, dtype=dtype)
+    return df, header, len(df)
+
+
+# ----------------------------------------------------------------------
+# Điều phối
+# ----------------------------------------------------------------------
 def run(config: dict[str, Any]) -> None:
     """Chạy toàn bộ các luật QA và ghi reports/qa_report.csv.
 
     Args:
         config: Dict cấu hình đã qua load_config().
-
-    TODO (member phụ trách QA): duyệt từng snapshot + bảng trong data/raw/,
-          áp các luật trong config["qa"]["rules"], gom QAResult và ghi CSV.
     """
-    logger.info("Bước QA — TODO: triển khai đầy đủ.")
-    raise NotImplementedError("TODO: qa.run() chưa được triển khai.")
+    qa_cfg = config.get("qa") or {}
+    rules = set(qa_cfg.get("rules") or ALL_RULES)
+    drop_thr = qa_cfg.get("row_drop_threshold", 0.3)
+    price_factor = qa_cfg.get("price_factor", 10.0)
+    raw_dir = Path(config["paths"]["raw_dir"])
+    out_path = Path(config["paths"]["reports_dir"]) / "qa_report.csv"
+
+    results: list[QAResult] = []
+
+    for role in ("main", "control"):
+        city = config["city"][role]
+        name = city["name"]
+        tables = city.get("tables", config["download"]["tables"])
+        prev_rows: dict[str, int] = {}  # table -> số dòng snapshot trước
+
+        for snapshot in sorted(city["snapshots"]):  # chuỗi ISO nên sort = theo thời gian
+            for table in tables:
+                path = raw_dir / name / snapshot / table
+                rs: list[QAResult] = []
+
+                try:
+                    df, header, n_rows = _load(path, table)
+                except Exception as exc:  # file thiếu/hỏng -> ghi lại, không sập pipeline
+                    logger.warning("Không đọc được %s: %s", path, exc)
+                    rs.append(QAResult("file_readable", table, snapshot, False, 1, str(exc)))
+                    results += [dataclasses.replace(r, city=name) for r in rs]
+                    continue
+
+                if "missing_columns" in rules:
+                    rs.append(check_missing_columns(
+                        header, _KEY_COLUMNS.get(table, set()), snapshot, table))
+                if "row_count" in rules:
+                    rs.append(check_row_count(
+                        n_rows, snapshot, table, prev_rows.get(table), drop_thr))
+                prev_rows[table] = n_rows
+
+                if df is not None and table.startswith("listings"):
+                    if "id_uniqueness" in rules and "id" in df:
+                        rs.append(check_id_uniqueness(df["id"], snapshot, table))
+                    if "price_range" in rules and "price" in df:
+                        rs.append(check_price_range(df["price"], snapshot, table, price_factor))
+                elif df is not None and table.startswith("reviews"):
+                    if "id_uniqueness" in rules and "id" in df:
+                        rs.append(check_id_uniqueness(df["id"], snapshot, table))
+                    if "duplicate_reviews" in rules and "id" in df:
+                        rs.append(check_duplicate_reviews(df, snapshot, table))
+
+                results += [dataclasses.replace(r, city=name) for r in rs]
+                logger.info("QA %s/%s/%s: %d luật", name, snapshot, table, len(rs))
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame([r.to_row() for r in results]).to_csv(
+        out_path, index=False, encoding="utf-8")
+    n_fail = sum(not r.passed for r in results)
+    logger.info("QA xong: %d luật, %d không đạt -> %s", len(results), n_fail, out_path)
