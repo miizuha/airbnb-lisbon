@@ -50,11 +50,12 @@ download:
 qa:
   # TODO: Bổ sung/điều chỉnh các luật QA (rule-based) theo yêu cầu môn học
   rules:
-    - "row_count"              # Số dòng mỗi bảng > 0 và ổn định giữa các snapshot
-    - "id_uniqueness"          # listing_id không trùng trong listings
-    - "price_range"            # Giá hợp lệ (0 < price, không âm, không quá lớn bất thường)
-    - "missing_columns"        # Các cột bắt buộc không bị thiếu
-    - "duplicate_reviews"      # review_id không trùng
+    - "row_count"                    # Số dòng mỗi bảng > 0 và ổn định giữa các snapshot
+    - "id_uniqueness"                # id không trùng trong listings / reviews
+    - "price_range"                  # Giá hợp lệ (0 < price, không âm, không quá lớn bất thường)
+    - "missing_columns"              # Các cột bắt buộc không bị thiếu
+    - "duplicate_reviews"            # review_id không trùng
+    - "calendar_unique_listing_date" # Cặp (listing_id, date) trong calendar phải duy nhất
 
 kpi:
   # TODO: Liệt kê đầy đủ các KPI nhóm định tính; mỗi KPI có tên + mô tả ngắn

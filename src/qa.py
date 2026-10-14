@@ -12,11 +12,12 @@ lỗi trong qa_report.csv — KHÔNG BAO GIỜ tự động XÓA dữ liệu; m�
 loại bỏ phải do nhóm xem xét và ghi rõ lý do.
 
 Các luật:
-    - row_count         : số dòng > 0; giảm quá ngưỡng so với snapshot trước thì cảnh báo
-    - id_uniqueness     : id trong listings / reviews không trùng, không rỗng
-    - price_range       : price > 0, không quá ngưỡng (99th percentile x hệ số)
-    - missing_columns   : các cột bắt buộc phải tồn tại
-    - duplicate_reviews : review trùng id hoặc trùng nội dung
+    - row_count                  : số dòng > 0; giảm quá ngưỡng so với snapshot trước thì cảnh báo
+    - id_uniqueness              : id trong listings / reviews không trùng, không rỗng
+    - price_range                : price > 0, không quá ngưỡng (99th percentile x hệ số)
+    - missing_columns            : các cột bắt buộc phải tồn tại
+    - duplicate_reviews          : review trùng id hoặc trùng nội dung
+    - calendar_unique_listing_date : cặp (listing_id, date) trong calendar phải duy nhất
 
 Lưu ý: dùng `neighbourhood_cleansed` thay vì `neighbourhood`; đọc id bằng
 dtype=str để pandas không làm tròn số nguyên lớn.
@@ -49,6 +50,7 @@ ALL_RULES = (
     "price_range",
     "missing_columns",
     "duplicate_reviews",
+    "calendar_unique_listing_date",
 )
 _CALENDAR_CHUNK = 2_000_000  # số dòng mỗi lần đọc khi đếm dòng calendar
 
@@ -194,6 +196,57 @@ def check_duplicate_reviews(df: pd.DataFrame, snapshot: str, table: str) -> QARe
         f"trùng id={n_id}, trùng nội dung({content_cols})={n_content}",
     )
 
+
+def check_calendar_unique_listing_date(
+    path: Path, snapshot: str, table: str, chunk_size: int = _CALENDAR_CHUNK
+) -> QAResult:
+    """Luật QA: cặp (listing_id, date) trong calendar phải duy nhất.
+
+    Calendar là lịch trống theo ngày của TỪNG listing: mỗi listing phải có
+    đúng một dòng cho mỗi ngày. Vì calendar rất nặng (hàng triệu dòng), luật
+    này đọc theo chunk và tích luỹ các khoá đã gặp để tránh nạp cả bảng vào RAM.
+
+    Chỉ ĐÁNH DẤU (flag) khi phát hiện trùng; KHÔNG xoá dòng nào.
+
+    Args:
+        path: Đường dẫn tới calendar.csv.gz.
+        snapshot: Mốc snapshot đang kiểm tra.
+        table: Tên bảng.
+        chunk_size: Số dòng mỗi lần đọc.
+
+    Returns:
+        QAResult của luật calendar_unique_listing_date.
+    """
+    header = list(pd.read_csv(path, nrows=0).columns)
+    key_cols = [c for c in ("listing_id", "date") if c in header]
+    if len(key_cols) < 2:
+        return QAResult(
+            "calendar_unique_listing_date", table, snapshot, False, 0,
+            f"Thiếu cột khoá để kiểm: cần (listing_id, date), có {list(header)}",
+        )
+
+    seen: set[str] = set()   # các khoá "listing_id|date" đã gặp
+    n_dup = 0
+    n_rows = 0
+    examples: list[str] = []
+    for chunk in pd.read_csv(path, usecols=key_cols, dtype=str, chunksize=chunk_size):
+        keys = chunk["listing_id"].fillna("") + "|" + chunk["date"].fillna("")
+        n_rows += len(keys)
+        for k in keys:
+            if k in seen:
+                n_dup += 1
+                if len(examples) < 5:
+                    examples.append(k)
+            else:
+                seen.add(k)
+
+    return QAResult(
+        "calendar_unique_listing_date", table, snapshot, n_dup == 0, n_dup,
+        f"Tổng {n_rows} dòng, {len(seen)} cặp (listing_id,date) duy nhất, "
+        f"trùng={n_dup} (vd: {examples})",
+    )
+
+
 def _load(path: Path, table: str) -> tuple[pd.DataFrame | None, list[str], int]:
     """Đọc header trước, rồi chỉ đọc các cột cần thiết.
 
@@ -276,6 +329,11 @@ def run(config: dict[str, Any]) -> None:
                         rs.append(check_id_uniqueness(df["id"], snapshot, table))
                     if "duplicate_reviews" in rules and "id" in df:
                         rs.append(check_duplicate_reviews(df, snapshot, table))
+                elif table.startswith("calendar"):
+                    # calendar đọc theo chunk (df=None) -> kiểm riêng, không nạp cả bảng vào RAM
+                    if "calendar_unique_listing_date" in rules:
+                        rs.append(check_calendar_unique_listing_date(
+                            path, snapshot, table))
 
                 results += [dataclasses.replace(r, city=name) for r in rs]
                 logger.info("QA %s/%s/%s: %d luật", name, snapshot, table, len(rs))
