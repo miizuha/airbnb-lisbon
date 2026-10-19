@@ -1,4 +1,4 @@
-"""Làm sạch (clean) + kiểm tra chất lượng (QA) theo các luật rule-based.
+"""Làm sạch (clean) + kiểm tra chất lượng (QA) rule-based.
 
 Module này chịu TRÁCH NHIỆM KÉP (theo yêu cầu đề BTL):
 
@@ -13,6 +13,12 @@ Module này chịu TRÁCH NHIỆM KÉP (theo yêu cầu đề BTL):
                       ``price``/``adjusted_price`` → float; ép id về str.
          - reviews  : parse ``date`` → datetime; chuẩn hoá ``comments``;
                       ép ``id``/``listing_id``/``reviewer_id`` về str.
+
+       LƯU Ý: việc LỌC dữ liệu về đúng phần ĐƯỢC PHÂN CÔNG (sheet «Listing» /
+       «Review») được tách riêng ở module :mod:`src.filter` (SRP — mỗi module
+       một trách nhiệm). QA/làm sạch ở đây chỉ đọc phần dữ liệu đã được lọc;
+       nếu chưa có bản lọc trong ``data/processed/`` thì vẫn lọc phòng hờ qua
+       ``filter.filter_frame`` khi đọc để không kiểm nhầm cả thành phố.
 
     2. BỘ QUY TẮC QA (rule-based): mỗi luật nhận dữ liệu và trả về một
        QAResult: (city, luật, bảng, snapshot, pass/fail, số vi phạm, mô tả).
@@ -39,12 +45,21 @@ dtype=str để pandas không làm tròn số nguyên lớn.
 from __future__ import annotations
 
 import dataclasses
+import gzip
 import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
+
+# Lọc theo phân công (SRP) được tách sang module riêng src/filter.py.
+try:
+    from . import filter as filter_mod
+    from .filter import Assignment, filter_frame, norm_id
+except ImportError:  # chạy file đơn lẻ / không phải package
+    import filter as filter_mod  # type: ignore
+    from filter import Assignment, filter_frame, norm_id  # type: ignore
 
 try:  # dùng chung danh sách cột khoá với download.py
     from .download import _KEY_COLUMNS
@@ -101,6 +116,19 @@ class QAResult:
             "n_violations": self.n_violations,
             "details": self.details,
         }
+
+
+# ----------------------------------------------------------------------
+# LỌC THEO PHÂN CÔNG — uỷ quyền cho module chuyên trách src/filter.py (SRP)
+# ----------------------------------------------------------------------
+# Toàn bộ logic đọc danh sách ID phân công và lọc dữ liệu nằm ở src/filter.py.
+# Ở đây chỉ giữ bí danh tương thích ngược để QA vẫn dùng được như trước.
+Assignment = Assignment              # tái xuất (re-export) từ src/filter.py
+_norm_id = norm_id                   # chuẩn hoá id (dùng nội bộ khi đọc chunk)
+_load_assignment_workbook = filter_mod._load_assignment_workbook
+_load_assignment_csv = filter_mod._load_assignment_csv
+load_assignment = filter_mod.load_assignment
+_filter_assigned = filter_frame      # lọc DataFrame theo bảng + phân công
 
 
 # ----------------------------------------------------------------------
@@ -211,7 +239,11 @@ def check_duplicate_reviews(df: pd.DataFrame, snapshot: str, table: str) -> QARe
 
 
 def check_calendar_unique_listing_date(
-    path: Path, snapshot: str, table: str, chunk_size: int = _CALENDAR_CHUNK
+    path: Path,
+    snapshot: str,
+    table: str,
+    chunk_size: int = _CALENDAR_CHUNK,
+    listing_ids: set[str] | None = None,
 ) -> QAResult:
     """Luật QA: cặp (listing_id, date) trong calendar phải duy nhất.
 
@@ -226,6 +258,9 @@ def check_calendar_unique_listing_date(
         snapshot: Mốc snapshot đang kiểm tra.
         table: Tên bảng.
         chunk_size: Số dòng mỗi lần đọc.
+        listing_ids: Nếu khác None, chỉ kiểm các dòng có ``listing_id`` thuộc
+            tập này (tức phần ĐƯỢC PHÂN CÔNG của nhóm) — bỏ qua hàng triệu dòng
+            của các listing không thuộc nhóm.
 
     Returns:
         QAResult của luật calendar_unique_listing_date.
@@ -243,6 +278,10 @@ def check_calendar_unique_listing_date(
     n_rows = 0
     examples: list[str] = []
     for chunk in pd.read_csv(path, usecols=key_cols, dtype=str, chunksize=chunk_size):
+        if listing_ids is not None:
+            chunk = chunk[chunk["listing_id"].map(_norm_id).isin(listing_ids)]
+            if chunk.empty:
+                continue
         keys = chunk["listing_id"].fillna("") + "|" + chunk["date"].fillna("")
         n_rows += len(keys)
         for k in keys:
@@ -253,9 +292,10 @@ def check_calendar_unique_listing_date(
             else:
                 seen.add(k)
 
+    scope = "" if listing_ids is None else f" (chỉ {len(listing_ids)} listing phân công)"
     return QAResult(
         "calendar_unique_listing_date", table, snapshot, n_dup == 0, n_dup,
-        f"Tổng {n_rows} dòng, {len(seen)} cặp (listing_id,date) duy nhất, "
+        f"Tổng {n_rows} dòng{scope}, {len(seen)} cặp (listing_id,date) duy nhất, "
         f"trùng={n_dup} (vd: {examples})",
     )
 
@@ -384,18 +424,72 @@ def _clean_table(df: pd.DataFrame, table: str) -> pd.DataFrame:
     return df
 
 
-def _read_full(path: Path, table: str) -> pd.DataFrame:
-    """Đọc TOÀN BỘ một bảng để làm sạch (giữ mọi cột cần cho cleaning).
+def _clean_calendar_stream(
+    path: Path,
+    out_path: Path,
+    assign: Assignment | None,
+    compression: str | None = "gzip",
+    chunk_size: int = _CALENDAR_CHUNK,
+) -> int:
+    """Làm sạch calendar theo LUỒNG (chunk-by-chunk), ghi thẳng ra file.
+
+    Calendar của control city (không lọc) có thể chứa hàng triệu dòng; nạp cả
+    bảng vào RAM để làm sạch dễ gây tràn bộ nhớ (OOM). Hàm này đọc từng chunk,
+    LỌC theo phân công (nếu có) rồi làm sạch và ghi ngay xuống file đích —
+    bộ nhớ luôn giữ ở mức một chunk, bất kể file to bao nhiêu.
+
+    Args:
+        path: File calendar đầu vào (csv.gz).
+        out_path: File đầu ra đã làm sạch.
+        assign: Danh sách ID phân công; None = không lọc (dùng toàn bộ).
+        compression: Kiểu nén file ra — "gzip" hoặc None/None-like (không nén).
+        chunk_size: Số dòng mỗi lần đọc.
+
+    Returns:
+        Số dòng đã làm sạch (làm sạch KHÔNG đổi số dòng sau khi lọc).
+    """
+    header = list(pd.read_csv(path, nrows=0).columns)
+    want = ["listing_id", "date", "available", "price", "adjusted_price"]
+    use = [c for c in want if c in header] or header
+    dtype = {c: str for c in use if c in ("listing_id", "price", "adjusted_price")}
+
+    comp = (compression or "").lower()
+    if comp == "infer":  # suy ra kiểu nén từ đuôi file (giống pandas)
+        comp = "gzip" if str(out_path).endswith(".gz") else ""
+    use_gzip = comp == "gzip"
+    opener = gzip.open if use_gzip else open
+    mode = "wt" if use_gzip else "w"
+
+    n_rows = 0
+    with opener(out_path, mode, newline="") as fh:  # type: ignore[operator]
+        first = True
+        for chunk in pd.read_csv(path, usecols=use, dtype=dtype,
+                                 chunksize=chunk_size):
+            cleaned = clean_calendar(_filter_assigned(chunk, "calendar", assign))
+            cleaned.to_csv(fh, index=False, header=first)
+            first = False
+            n_rows += len(cleaned)
+        if first:  # không dòng nào — vẫn ghi header để file đọc được
+            pd.DataFrame(columns=use).to_csv(fh, index=False)
+    return n_rows
+
+
+def _read_full(
+    path: Path, table: str, assign: Assignment | None = None
+) -> pd.DataFrame:
+    """Đọc + LỌC THEO PHÂN CÔNG một bảng để làm sạch.
 
     Khác ``_load`` (chỉ đọc cột phục vụ QA), hàm này đọc các cột cần cho bước
-    làm sạch. Với calendar (rất nặng) sẽ đọc theo chunk rồi nối lại.
+    làm sạch. Với calendar (rất nặng) sẽ đọc theo chunk rồi nối lại. Trước khi
+    trả về, dữ liệu được lọc về đúng phần ĐƯỢC PHÂN CÔNG của nhóm (``assign``).
 
     Args:
         path: Đường dẫn file bảng (csv.gz).
         table: Tên bảng (dùng để chọn cột cần đọc).
+        assign: Danh sách ID phân công; None = không lọc (dùng toàn bộ).
 
     Returns:
-        DataFrame đầy đủ các cột cần cho việc làm sạch.
+        DataFrame đã LỌC theo phân công, đủ các cột cần cho việc làm sạch.
     """
     header = list(pd.read_csv(path, nrows=0).columns)
 
@@ -415,25 +509,39 @@ def _read_full(path: Path, table: str) -> pd.DataFrame:
         parts = []
         for chunk in pd.read_csv(path, usecols=use, dtype=dtype,
                                  chunksize=_CALENDAR_CHUNK):
-            parts.append(chunk)
-        return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=use)
+            chunk = _filter_assigned(chunk, table, assign)
+            if not chunk.empty:
+                parts.append(chunk)
+        out = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=use)
+        return out
 
-    return pd.read_csv(path, usecols=use, dtype=dtype)
+    df = pd.read_csv(path, usecols=use, dtype=dtype)
+    return _filter_assigned(df, table, assign)
 
 
-def _load(path: Path, table: str) -> tuple[pd.DataFrame | None, list[str], int]:
-    """Đọc header trước, rồi chỉ đọc các cột cần thiết.
+def _load(
+    path: Path, table: str, assign: Assignment | None = None
+) -> tuple[pd.DataFrame | None, list[str], int]:
+    """Đọc header + LỌC THEO PHÂN CÔNG, rồi chỉ đọc các cột cần thiết.
+
+    Args:
+        path: Đường dẫn file bảng.
+        table: Tên bảng.
+        assign: Danh sách ID phân công; None = không lọc.
 
     Returns:
-        (df, header, n_rows). Với calendar (rất nặng) df là None; chỉ đếm dòng
-        theo chunk để tiết kiệm RAM.
+        (df, header, n_rows). Với calendar (rất nặng) df là None; số dòng được
+        đếm trên các dòng thuộc phần phân công.
     """
     header = list(pd.read_csv(path, nrows=0).columns)
 
     if table.startswith("calendar"):
         use = [c for c in ("listing_id",) if c in header] or header[:1]
+        listing_ids = assign.listing_ids if assign else None
         n_rows = 0
         for chunk in pd.read_csv(path, usecols=use, dtype=str, chunksize=_CALENDAR_CHUNK):
+            if listing_ids is not None:
+                chunk = chunk[chunk["listing_id"].map(_norm_id).isin(listing_ids)]
             n_rows += len(chunk)
         return None, header, n_rows
 
@@ -445,6 +553,7 @@ def _load(path: Path, table: str) -> tuple[pd.DataFrame | None, list[str], int]:
     # id, listing_id, reviewer_id, price đều đọc dạng chuỗi (tránh làm tròn id lớn)
     dtype = {c: str for c in ("id", "listing_id", "reviewer_id", "price") if c in use}
     df = pd.read_csv(path, usecols=use, dtype=dtype)
+    df = _filter_assigned(df, table, assign)
     return df, header, len(df)
 
 
@@ -494,6 +603,22 @@ def run(config: dict[str, Any]) -> None:
     processed_dir = Path(config["paths"].get("processed_dir", "data/processed"))
     out_path = Path(config["paths"]["reports_dir"]) / "qa_report.csv"
 
+    # Danh sách ID nhóm ĐƯỢC PHÂN CÔNG (sheet «Listing» / «Review»):
+    # Lấy từ khối `filter.assignment` (module chuyên trách src/filter.py). Dữ liệu
+    # đã được lọc sẵn ở bước `filter`; nếu chưa (chạy riêng QA), vẫn lọc phòng hờ
+    # khi đọc để không kiểm nhầm cả thành phố.
+    filt_cfg = config.get("filter") or {}
+    root = Path(__file__).resolve().parent.parent
+    if filt_cfg.get("enabled", True):
+        assign = load_assignment(root, filt_cfg.get("assignment"))
+        if assign is None:
+            logger.warning(
+                "Không có danh sách phân công: QA làm sạch/kiểm trên TOÀN BỘ dữ liệu."
+            )
+    else:
+        assign = None
+        logger.info("Lọc theo phân công đang TẮT: QA chạy trên TOÀN BỘ dữ liệu.")
+
     results: list[QAResult] = []
 
     for role in ("main", "control"):
@@ -506,30 +631,41 @@ def run(config: dict[str, Any]) -> None:
             for table in tables:
                 path = _input_path(name, snapshot, table, raw_dir, processed_dir)
                 rs: list[QAResult] = []
+                # reviews chỉ lọc theo phân công cho thành phố CHÍNH; thành phố đối
+                # chứng (control) chỉ cần KPI tổng hợp nên giữ toàn bộ.
+                tbl_assign = assign if (assign and role == "main") else None
 
                 try:
-                    df, header, n_rows = _load(path, table)
+                    df, header, n_rows = _load(path, table, tbl_assign)
                 except Exception as exc:  # file thiếu/hỏng -> ghi lại, không sập pipeline
                     logger.warning("Không đọc được %s: %s", path, exc)
                     rs.append(QAResult("file_readable", table, snapshot, False, 1, str(exc)))
                     results += [dataclasses.replace(r, city=name) for r in rs]
                     continue
 
-                # --- 1) LÀM SẠCH ---
+                # --- 1) LÀM SẠCH (sau khi LỌC theo phân công) ---
                 if do_clean:
+                    out_clean = (
+                        processed_dir / name / snapshot / f"{clean_suffix}{table}"
+                    )
+                    out_clean.parent.mkdir(parents=True, exist_ok=True)
                     try:
-                        cleaned = _clean_table(
-                            _read_full(path, table), table
-                        )
-                        out_clean = (
-                            processed_dir / name / snapshot / f"{clean_suffix}{table}"
-                        )
-                        out_clean.parent.mkdir(parents=True, exist_ok=True)
-                        cleaned.to_csv(
-                            out_clean, index=False, compression=clean_compression
-                        )
+                        if table.startswith("calendar"):
+                            # calendar rất nặng (control city: hàng triệu dòng)
+                            # -> làm sạch theo LUỒNG, KHÔNG nạp cả bảng vào RAM.
+                            n_clean = _clean_calendar_stream(
+                                path, out_clean, tbl_assign, clean_compression
+                            )
+                        else:
+                            cleaned = _clean_table(
+                                _read_full(path, table, tbl_assign), table
+                            )
+                            cleaned.to_csv(
+                                out_clean, index=False, compression=clean_compression
+                            )
+                            n_clean = len(cleaned)
                         logger.info("Làm sạch %s/%s: %d dòng -> %s",
-                                    name, snapshot, len(cleaned), out_clean.name)
+                                    name, snapshot, n_clean, out_clean.name)
                     except Exception as exc:  # làm sạch lỗi -> ghi lại, không sập
                         logger.warning("Làm sạch thất bại %s: %s", path, exc)
                         rs.append(QAResult(
@@ -555,10 +691,12 @@ def run(config: dict[str, Any]) -> None:
                     if "duplicate_reviews" in rules and "id" in df:
                         rs.append(check_duplicate_reviews(df, snapshot, table))
                 elif table.startswith("calendar"):
-                    # calendar đọc theo chunk (df=None) -> kiểm riêng, không nạp cả bảng vào RAM
+                    # calendar đọc theo chunk (df=None) -> kiểm riêng, không nạp cả bảng vào RAM.
+                    # Chỉ kiểm trên các listing ĐƯỢC PHÂN CÔNG (nếu có danh sách).
                     if "calendar_unique_listing_date" in rules:
                         rs.append(check_calendar_unique_listing_date(
-                            path, snapshot, table))
+                            path, snapshot, table,
+                            listing_ids=(tbl_assign.listing_ids if tbl_assign else None)))
 
                 results += [dataclasses.replace(r, city=name) for r in rs]
                 logger.info("QA %s/%s/%s: %d luật", name, snapshot, table, len(rs))
