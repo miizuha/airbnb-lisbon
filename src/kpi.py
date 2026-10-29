@@ -58,6 +58,8 @@ def kpi_median_price(listings: Any) -> float:
     prices = parse_price(listings["price"])
     """Quy ước: Loại giá NaN và giá âm, không cắt outlier."""
     valid = prices[prices > 0]
+
+    # Nếu không có giá trị hợp lệ, in ra NaN
     if valid.empty:
         logger.warning("Không có giá hợp lệ!")
         return float("nan")
