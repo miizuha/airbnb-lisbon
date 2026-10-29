@@ -20,6 +20,7 @@ TODO (member phụ trách KPI): triển khai từng hàm tính KPI bằng pandas
 
 from __future__ import annotations
 
+import pandas as pd
 import logging
 from typing import Any
 
@@ -38,7 +39,8 @@ def parse_price(series: Any) -> Any:
     TODO: Thực hiện bằng pandas str.replace('$','').str.replace(',','')
           rồi astype(float); xử lý NaN cẩn thận.
     """
-    raise NotImplementedError("TODO: parse_price() chưa được triển khai.")
+    cleaned = (series.astype(str).str.replace('$','').str.replace(',',''))
+    return pd.to_numeric(cleaned, errors="coerce")
 
 
 def kpi_median_price(listings: Any) -> float:
@@ -53,7 +55,13 @@ def kpi_median_price(listings: Any) -> float:
     TODO (member phụ trách KPI): parse_price rồi lấy median; loại outlier
           nếu nhóm thống nhất quy ước (ghi rõ quy ước vào docstring).
     """
-    raise NotImplementedError("TODO: kpi_median_price() chưa được triển khai.")
+    prices = parse_price(listings["price"])
+    """Quy ước: Loại giá NaN và giá âm, không cắt outlier."""
+    valid = prices[prices > 0]
+    if valid.empty:
+        logger.warning("Không có giá hợp lệ!")
+        return float("nan")
+    return float(valid.median())
 
 
 def kpi_occupancy_rate(calendar: Any, window_days: int = 90) -> float:
@@ -73,8 +81,34 @@ def kpi_occupancy_rate(calendar: Any, window_days: int = 90) -> float:
     TODO (member phụ trách KPI): triển khai bằng pandas groupby;
           cân nhắc loại các listing có window ngắn hơn 90 ngày.
     """
-    raise NotImplementedError("TODO: kpi_occupancy_rate() chưa được triển khai.")
 
+    # Kiểm tra và lấy các cột listing_id, date, available
+    required = {"listing_id", "date", "available"}
+    missing = required - set(calendar.columns)
+    if missing:
+        raise KeyError(f"Bảng calendar thiếu cột: {missing}")
+    df = calendar[["listing_id", "date", "available"]].copy()
+    df["date"] = pd.to_datetime(df["date"], errors="coerce")
+    df = df.dropna(subset=["date"])
+
+    # Tìm ngày sớm nhất và chỉ lấy các dòng trong 90 ngày kể từ ngày đó
+    start = df.groupby("listing_id")["date"].transform("min")
+    in_window = df["date"] < start + pd.Timedelta(days=window_days)
+    df = df[in_window]
+
+    # Đếm số đêm có khách, số đêm quan sát được cho mỗi listing và xử lý listing có window_days <= 90
+    per_listing = df.groupby("listing_id").agg(
+        booked=("available", lambda s: (s == "f").sum()),
+        nights=("date", "nunique"),
+    )
+    per_listing = per_listing[per_listing["nights"] >= window_days]
+
+    # Tính tỷ lệ
+    n_listings = len(per_listing)
+    if n_listings == 0:
+        logger.warning("Không có listing nào đủ %d ngày!", window_days)
+        return float("nan")
+    return float(per_listing["booked"].sum() / (n_listings * window_days))
 
 def kpi_listing_growth(listings_by_snapshot: dict[str, Any]) -> dict[str, float]:
     """Tính tốc độ tăng trưởng số listing giữa các snapshot.
