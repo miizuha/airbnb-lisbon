@@ -2,12 +2,18 @@
 
 Các KPI chính (định nghĩa trong configs/<city>.yaml -> kpi.metrics):
     - median_price        : giá trung vị mỗi đêm theo snapshot (listings).
-    - avg_price           : giá trung bình mỗi đêm (listings).
+    - avg_price           : giá trung bình mỗi đêm theo snapshot (listings).
     - room_type_proportion: tỷ lệ loại phòng theo snapshot (listings).
     - occupancy_rate      : tỷ lệ đêm có khách theo quy ước 90 ngày (calendar).
     - listing_growth      : tăng trưởng số listing giữa các snapshot.
     - review_activity     : số review mới theo tháng (reviews).
     - minimum_nights_avg  : số đêm tối thiểu trung bình (listings).
+
+QUAN TRỌNG (phạm vi dữ liệu): bước ``filter`` (src/filter.py) CHỈ phục vụ
+module LLM — giữ đúng phần dữ liệu được phân công để gọi LLM. Mọi bước còn
+lại (QA, KPI, baseline, evaluate, viz) vẫn chạy trên TOÀN BỘ dữ liệu gốc đã
+qua QA, KHÔNG lọc theo phân công. Module này vì vậy chỉ đọc dữ liệu đầy đủ
+trong data/raw (hoặc bản QA), không dùng bản filtered của filter.py.
 
 Với control city: CHỈ tính các KPI tổng hợp (aggregate) để so sánh,
 không phân tích sâu.
@@ -157,6 +163,7 @@ def kpi_avg_price(listings: Any) -> float:
     có nhiều listing giá rất cao kéo trung bình lên).
 
     Args:
+        listings: DataFrame listings đã qua QA (toàn bộ dữ liệu, không lọc).
         listings: DataFrame listings đã qua QA.
 
     Returns:
@@ -177,6 +184,7 @@ def kpi_room_type_proportion(listings: Any) -> dict[str, float]:
     - Tăng Private room   -> nhiều host lẻ cho thuê phòng trống.
 
     Args:
+        listings: DataFrame listings đã qua QA (toàn bộ dữ liệu, không lọc).
         listings: DataFrame listings đã qua QA (có cột room_type).
 
     Returns:
@@ -197,6 +205,7 @@ def kpi_minimum_nights_avg(listings: Any) -> float:
       sang cho thuê dài hạn.
 
     Args:
+        listings: DataFrame listings đã qua QA (toàn bộ dữ liệu, không lọc).
         listings: DataFrame listings đã qua QA (có cột minimum_nights).
 
     Returns:
@@ -214,9 +223,9 @@ def run(config: dict[str, Any]) -> None:
     Args:
         config: Dict cấu hình đã qua load_config().
 
-    TODO (member phụ trách KPI): nạp dữ liệu đã QA, gọi các hàm kpi_*,
-          gộp kết quả và ghi parquet/csv; đảm bảo dùng seed từ config
-          cho mọi bước chọn mẫu.
+    TODO (member phụ trách KPI): nạp dữ liệu đã QA (TOÀN BỘ, không lọc),
+          gọi các hàm kpi_*, gộp kết quả và ghi parquet/csv; đảm bảo dùng
+          seed từ config cho mọi bước chọn mẫu.
     """
     logger.info("Bước KPI — TODO: triển khai đầy đủ.")
     raise NotImplementedError("TODO: kpi.run() chưa được triển khai.")
