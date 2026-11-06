@@ -117,6 +117,8 @@ llm:
   cache_file: "data/processed/llm_results.parquet"
   # TODO: Ghi lại ngân sách/giới hạn chi phí của nhóm
   max_cost_usd: 5.0
+  # Đường dẫn tới 1000 data của LLM: 
+  LLM_data: "data/assignments/reviews_C07_G13_mau_LLM.csv"
 
 baseline:
   # Baseline KHÔNG dùng LLM (regex + từ điển sentiment)
