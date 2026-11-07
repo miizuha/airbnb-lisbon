@@ -259,84 +259,66 @@ def run(config: dict[str, Any]) -> None:
     raw_dir = Path(config["paths"]["raw_dir"])
     out_dir = Path(config["paths"]["processed_dir"])
     rows = []  # mỗi phần tử: (city, snapshot, kpi, group, value)
-
-    # Lặp qua 2 thành phố: "main" (Lisbon, phân tích đầy đủ) rồi "control"
-    # (Porto, chỉ KPI tổng hợp để so sánh). Tên và danh sách snapshot lấy từ
-    # config -> đổi thành phố/snapshot chỉ cần sửa yaml, không sửa code.
+    # Duyệt main city (Lisbon) rồi control city (Porto). Tên thành phố và
+    # snapshot đều lấy từ yaml -> giảng viên đổi config là chạy được, không sửa code.
     for role in ("main", "control"):
         city = config["city"][role]["name"]
-        # Lưu listings của từng snapshot để cuối vòng tính listing_growth
-        # (tăng trưởng cần so sánh nhiều snapshot với nhau).
-        listings_by_snapshot = {}
-
-        # sorted(): snapshot dạng "YYYY-MM-DD" nên sắp xếp chuỗi = sắp xếp
-        # theo thời gian, từ cũ đến mới.
+        listings_by_snapshot = {}  # giữ lại để tính listing_growth sau vòng lặp
+ 
+        # Snapshot dạng "YYYY-MM-DD" -> sorted() xếp từ cũ đến mới
         for snapshot in sorted(config["city"][role]["snapshots"]):
-            # Thư mục dữ liệu gốc, ví dụ data/raw/lisbon/2026-06-23/
-            folder = raw_dir / city / snapshot
-            # dtype={"id": str}: id Airbnb dài ~18 chữ số, đọc thành số
-            # sẽ bị làm tròn -> đếm sai số listing.
-            listings = pd.read_csv(folder / "listings.csv.gz", dtype={"id": str})
-            # calendar có hàng triệu dòng -> usecols chỉ đọc 3 cột cần
-            # cho occupancy để tiết kiệm RAM.
-            calendar = pd.read_csv(folder / "calendar.csv.gz",
-                                   usecols=["listing_id", "date", "available"])
+            folder = raw_dir / city / snapshot  # ví dụ data/raw/lisbon/2026-06-23/
+            # Chỉ đọc các cột cần dùng (listings có ~80 cột, calendar hàng triệu dòng).
+            # id đọc dạng chuỗi vì id Airbnb ~18 chữ số, đọc thành số sẽ bị làm tròn.
+            listings = pd.read_csv(
+                folder / "listings.csv.gz", dtype={"id": str},
+                usecols=["id", "price", "room_type", "minimum_nights", "neighbourhood_cleansed"])
+            calendar = pd.read_csv(
+                folder / "calendar.csv.gz", usecols=["listing_id", "date", "available"])
             listings_by_snapshot[snapshot] = listings
-
-            # KPI tổng hợp: tính cho cả main và control city.
-            # Mỗi KPI ở đây cho ra MỘT con số cho mỗi snapshot.
+ 
+            # KPI tổng hợp: cả main và control. Mỗi KPI = một con số / snapshot.
             summary = {
                 "median_price": kpi_median_price(listings),
                 "avg_price": kpi_avg_price(listings),
                 "minimum_nights_avg": kpi_minimum_nights_avg(listings),
                 "occupancy_rate": kpi_occupancy_rate(calendar),
             }
-            # Mỗi KPI thành một dòng (city, snapshot, kpi, group, value);
-            # group để trống "" vì KPI này không chia nhóm.
             for kpi, value in summary.items():
                 rows.append((city, snapshot, kpi, "", value))
-            # Tỷ lệ loại phòng trả về nhiều giá trị (mỗi room_type một tỷ lệ)
-            # -> mỗi loại phòng một dòng, tên loại phòng đặt vào cột group.
+            # Tỷ lệ loại phòng: mỗi room_type một dòng, tên loại phòng ở cột group
             for room, share in kpi_room_type_proportion(listings).items():
                 rows.append((city, snapshot, "room_type_proportion", room, share))
-
-            # KPI chi tiết: chỉ main city (đề bài: control city chỉ cần KPI tổng hợp)
+ 
+            # KPI chi tiết: chỉ main city
             if role == "main":
-                # KPI theo khu vực: chia listings theo khu (neighbourhood_cleansed),
-                # mỗi khu tính giá trung vị bằng chính hàm kpi_median_price.
+                # Theo khu vực: giá trung vị của từng khu (dùng lại kpi_median_price)
                 for area, group in listings.groupby("neighbourhood_cleansed"):
                     rows.append((city, snapshot, "median_price_by_area", area, kpi_median_price(group)))
-                # KPI theo thời gian: số review mỗi tháng; chỉ đọc cột id, date
-                # (bỏ cột comments rất nặng). group = tháng "YYYY-MM".
+                # Theo thời gian: số review mỗi tháng (bỏ cột comments cho nhẹ)
                 reviews = pd.read_csv(folder / "reviews.csv.gz", usecols=["id", "date"])
                 for month, count in kpi_review_activity(reviews).items():
                     rows.append((city, snapshot, "review_activity", month, count))
-
-        # Hết vòng snapshot mới tính được tăng trưởng: so số listing của mỗi
-        # snapshot với snapshot ngay trước nó (snapshot đầu tiên = NaN).
+ 
+        # Tăng trưởng cần đủ các snapshot -> tính sau vòng lặp (snapshot đầu = NaN)
         for snapshot, growth in kpi_listing_growth(listings_by_snapshot).items():
             rows.append((city, snapshot, "listing_growth", "", growth))
-
-    # KPI dùng kết quả LLM: chỉ main city, chỉ khi đã chạy bước llm.
-    # Đọc file cache của bước llm (đường dẫn trong config llm.cache_file).
+ 
+    # KPI dùng kết quả LLM (chỉ main city). Đọc cache của llm.py; nếu chưa có
+    # (chưa chạy llm hoặc --skip-llm mà chưa có cache) thì chỉ báo, phần còn lại vẫn chạy.
     main = config["city"]["main"]
     llm_file = Path(config["llm"]["cache_file"])
     if llm_file.is_file():
-        # isin(...) cho True/False từng review; .mean() của True/False = tỷ lệ True
-        # -> tỷ lệ review bị LLM gắn nhãn tiêu cực.
+        # isin(...) cho True/False từng review; mean() = tỷ lệ review tiêu cực
         share = pd.read_parquet(llm_file)["sentiment"].isin(["neg", "negative"]).mean()
-        # Gắn vào snapshot mới nhất (max của chuỗi "YYYY-MM-DD" = ngày gần nhất).
         rows.append((main["name"], max(main["snapshots"]), "negative_review_share", "", share))
     else:
-        # Chưa chạy bước llm thì chỉ cảnh báo, các KPI khác vẫn được ghi.
-        logger.warning("Chưa có %s -> bỏ qua negative_review_share", llm_file)
-
-    # Ghi mỗi thành phố ra một file
-    # parents=True: tạo cả thư mục cha nếu thiếu; exist_ok=True: có rồi thì thôi.
+        logger.warning("Bỏ qua negative_review_share: cần kết quả LLM (%s)", llm_file)
+ 
+    # Ghi mỗi thành phố ra một file: kpi_lisbon.csv, kpi_porto.csv
     out_dir.mkdir(parents=True, exist_ok=True)
-    # Ghép toàn bộ dòng của cả 2 thành phố thành 1 bảng.
     result = pd.DataFrame(rows, columns=["city", "snapshot", "kpi", "group", "value"])
-    # Tách bảng theo cột city -> data/processed/kpi_lisbon.csv và kpi_porto.csv.
     for city, part in result.groupby("city"):
         part.to_csv(out_dir / f"kpi_{city}.csv", index=False)
-        logger.info("Đã ghi kpi_%s.csv (%d dòng)", city, len(part))
+        logger.info("Đã ghi %s (%d dòng)", out_dir / f"kpi_{city}.csv", len(part))
+ 
