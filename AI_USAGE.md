@@ -11,13 +11,14 @@
 
 ## 1. Các công cụ AI đã sử dụng
 
-| # | Công cụ | Phiên bản / Model | Mục đích sử dụng | Ai dùng (slot thành viên) | Ngày |
-|---|---------|-------------------|------------------|---------------------------|------|
-| 1 | _ví dụ: ChatGPT_ | _gpt-4o_ | _Giải thích cách dùng groupby trong pandas_ | _Member 3_ | _YYYY-MM-DD_ |
-| 2 |  |  |  |  |  |
-| 3 |  |  |  |  |  |
-| 4 |  |  |  |  |  |
-| 5 |  |  |  |  |  |
+
+| # | Công cụ | Phiên bản / Model | Mục đích sử dụng                                                                                                                        | Ai dùng (slot thành viên) | Ngày      |
+| --- | ----------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ------------ |
+| 1 |           | —                  | `src/qa.py`: hoàn thiện hàm `run()` bằng cách tổ chức lại và gọi đúng các hàm QA dựng sẵn ở trên                           | Nhóm C07                    | 2026-11-09 |
+| 2 |           | —                  | Tạo file sample LLM theo phân công (1.000) và file bổ sung phân tầng 1.500 (500/cohort mới) cho phân tích trên toàn bộ raw      | Nhóm C07                    | 2026-11-09 |
+| 3 |           | —                  | `src/kpi.py`: đánh dấu `booked = True` khi `available` là `'f'` **hoặc** `False`                                                        | Nhóm C07                    | 2026-11-09 |
+| 4 |           | —                  | `configs/lisbon.yaml`: chỉnh đường dẫn, thông số sao cho đúng thư mục/snapshot của nhóm                                         | Nhóm C07                    | 2026-11-09 |
+| 5 |           | —                  | `src/baseline.py`: rà soát, chỉnh lại threshold cho hợp lý và đổi so sánh "=" thành sai số tuyệt đối khi gán nhãn `neutral` | Nhóm C07                    | 2026-11-09 |
 
 <!-- TODO (cả nhóm): Điền đầy đủ bảng trên trong suốt quá trình làm dự án.
      Mỗi lần dùng AI cho việc gì đó quan trọng (viết code, giải thích, gỡ lỗi,
@@ -31,65 +32,68 @@
      Với mỗi prompt: (a) prompt gốc, (b) dùng cho việc gì, (c) kết quả AI trả về
      có dùng được không, nhóm đã phải sửa gì. -->
 
-### Prompt 1 — _<tên ngắn gọn: ví dụ "Viết hàm parse giá"_
-
-- **Người dùng:** _<slot thành viên>_
-- **Prompt gốc:**
-
-  ```
-  <dán prompt gốc vào đây>
-  ```
-
-- **Dùng cho:** _<module/file cụ thể>_
-- **Kết quả & điều chỉnh:** _<AI trả về thế nào, nhóm sửa/kiểm tra gì trước khi dùng>_
-
-### Prompt 2 — _<tên ngắn gọn>_
+### Prompt 1 — Hoàn thiện hàm run() trong QA
 
 - **Người dùng:**
-- **Prompt gốc:**
+- **Prompt gốc (tóm tắt):**
 
   ```
-  
+  Trong src/qa.py đã có các hàm kiểm tra QA theo từng bảng (listings / calendar / reviews).
+  Hãy viết hàm run(config) để chạy lần lượt các bước QA trên TOÀN BỘ dữ liệu và xuất
+  ra reports/qa_report.csv.
   ```
+- **Dùng cho:** `src/qa.py`
+- **Kết quả & điều chỉnh:** AI đề xuất hàm `run()` tổ chức gọi lại các hàm QA dựng sẵn ở trên thay vì viết lại từ đầu. Nhóm kiểm tra thứ tự gọi và đường dẫn input/output, sửa lại thông số cấu hình trước khi dùng.
 
-- **Dùng cho:**
-- **Kết quả & điều chỉnh:**
+### Prompt 2 — Mẫu LLM theo phân công + mẫu bổ sung
 
-### Prompt 3 — _<tên ngắn gọn>_
-
-- **Người dùng:**
-- **Prompt gốc:**
-
-  ```
-
-  ```
-
-- **Dùng cho:**
-- **Kết quả & điều chỉnh:**
-
-### Prompt 4 — _<tên ngắn gọn>_
-
-- **Người dùng:**
-- **Prompt gốc:**
+- **Người dùng:** 
+- **Prompt gốc (tóm tắt):**
 
   ```
+  Rút mẫu LLM 1.000 review theo phân công. Xem xét có nên chọn cỡ mẫu khác hay không,
+  đánh giá trên CẢ tập dữ liệu raw (4 snapshot). Nếu cần, tạo mẫu bổ sung phân tầng
+  theo cohort mới (500/cohort, tổng 1.500) và gộp thành 1 file 2.500 dòng.
+  ```
+- **Dùng cho:** `data/assignments/`, `select_llm_supplement.py`, `merge_llm_2500.py`
+- **Kết quả & điều chỉnh:** AI sinh script rút mẫu streaming (không nạp cả file 240 MB) và gộp mẫu. Nhóm sửa một số lỗi do AI gây ra (xem Mục 3): ID bị đọc thành số int64 gây so khớp sai → ép về chuỗi; `to_numpy(dtype=str)` gây OOM → dùng object dtype; hash `uint64` bị ép sang `int64` gây `OverflowError`.
+
+### Prompt 3 — Đánh dấu booked trong KPI
+
+- **Người dùng:
+- **Prompt gốc (tóm tắt):**
 
   ```
+  Khi tính occupancy_rate trong src/kpi.py, hãy đánh dấu booked = True nếu available là
+  'f' HOẶC là False. Bản gốc chỉ so với 'f' nên chưa xử lý giá trị False.
+  ```
+- **Dùng cho:** `src/kpi.py`
+- **Kết quả & điều chỉnh:** AI sửa thành `df["booked"] = df["available"].isin(["f", False])` (dòng 106). Nhóm tự bổ sung comment giải thích và kiểm tra lại trên vài dòng calendar.
 
-- **Dùng cho:**
-- **Kết quả & điều chỉnh:**
+### Prompt 4 — Chỉnh đường dẫn và thông số config
 
-### Prompt 5 — _<tên ngắn gọn>_
-
-- **Người dùng:**
-- **Prompt gốc:**
+- **Người dùng:** 
+- **Prompt gốc (tóm tắt):**
 
   ```
+  Chỉnh lại đường dẫn dữ liệu, danh sách snapshot và các thông số trong
+  configs/lisbon.yaml (seed, max_reviews, kpi...) cho đúng mã nhóm và thành phố.
+  ```
+- **Dùng cho:** `configs/lisbon.yaml`
+- **Kết quả & điều chỉnh:** AI gợi ý danh sách 4 snapshot dạng `YYYY-MM-DD` và bổ sung tham số. Nhóm đối chiếu với tên thư mục thực tế trong `data/raw/` trước khi chốt.
+
+### Prompt 5 — Rà soát baseline và chỉnh threshold
+
+- **Người dùng:** 
+- **Prompt gốc (tóm tắt):**
 
   ```
-
-- **Dùng cho:**
-- **Kết quả & điều chỉnh:**
+  Rà soát src/baseline.py cách phân loại pos/neg/neutral cho chính xác hơn: chỉnh lại
+  threshold; đổi so sánh "compound == 0" thành dùng sai số tuyệt đối |compound| < threshold
+  khi gán nhãn neutral.
+  ```
+- **Dùng cho:** `src/baseline.py`
+- **Kết quả & điều chỉnh:** AI sửa logic gán `neutral` thành `abs(compound) < threshold` (dòng 89) và chỉnh threshold mặc định. Nhóm chạy baseline và đối chiếu thủ công một vài review để kiểm chứng trước khi dùng kết quả.
 
 <!-- TODO: Thêm các prompt 6–10 nếu cần (tối đa ghi lại ~10 prompt quan trọng nhất). -->
 
@@ -102,21 +106,45 @@
     Ví dụ: AI dùng cột `neighbourhood` thay vì `neighbourhood_cleansed`;
     AI đọc id kiểu float làm tròn 18–19 chữ số; AI tự bịa hàm geopandas không tồn tại... -->
 
-### Lỗi 1
+### Lỗi 1 — Số định danh (ID) bị đọc thành kiểu số làm sai việc so khớp
 
-- **Người dùng / module:** _<slot thành viên / file>_
-- **Việc nhờ AI:** _<mô tả ngắn>_
-- **AI trả về sai như thế nào:** _<mô tả lỗi cụ thể>_
-- **Nhóm phát hiện bằng cách nào:** _<kiểm tra kết quả, đọc tài liệu, chạy thử...>_
-- **Cách sửa:** _<đã xử lý thế nào>_
+- **Người dùng / module:** Nhóm C07 / tạo mẫu bổ sung (`select_llm_supplement.py`)
+- **Việc nhờ AI:** Rút mẫu review bằng cách so khớp `review_id` giữa file phân công và file raw.
+- **AI trả về sai như thế nào:** Khi đọc file phân công, column `review_id` bị pandas suy ra thành kiểu **int64** (vì toàn số), còn cột `id` trong raw là **chuỗi** → hash bằng `pd.util.hash_array` ra giá trị khác nhau, kết quả so khớp **0/1000** dù ID thực tế trùng.
+- **Nhóm phát hiện bằng cách nào:** In kiểu dữ liệu (`dtype`) của từng cột và thử so khớp trực tiếp bằng chuỗi — khớp 1000/1000.
+- **Cách sửa:** Ép `astype(str)` trước khi hash để hai nguồn so khớp nhất quán.
 
-### Lỗi 2
+### Lỗi 2 — `to_numpy(dtype=str)` gây hết bộ nhớ (OOM)
 
-- **Người dùng / module:**
-- **Việc nhờ AI:**
-- **AI trả về sai như thế nào:**
-- **Nhóm phát hiện bằng cách nào:**
-- **Cách sửa:**
+- **Người dùng / module:** Nhóm C07 / tạo mẫu bổ sung
+- **Việc nhờ AI:** Đọc toàn bộ comment của một snapshot để kiểm tra.
+- **AI trả về sai như thế nào:** AI dùng `to_numpy(dtype=str)` trên cột comment; vì có comment dài tới ~5.900 ký tự nên pandas tạo mảng fixed-width `<U5900` (~1,8 GB cho một chunk 100k dòng) → process bị kill (SIGTERM, hết RAM).
+- **Nhóm phát hiện bằng cách nào:** Job chạy bị chết không có output; chạy từng bước nhỏ để cô lập dòng gây lỗi.
+- **Cách sửa:** Giữ `dtype` object (không ép fixed-width), hash trực tiếp trên pandas Series thay vì tạo mảng numpy rộng.
+
+### Lỗi 3 — Hash `uint64` bị ép sang `int64` gây `OverflowError`
+
+- **Người dùng / module:** Nhóm C07 / tạo mẫu bổ sung
+- **Việc nhờ AI:** Chọn ngẫu nhiên 500 ID trong mỗi cohort.
+- **AI trả về sai như thế nào:** `pd.util.hash_array` trả số không dấu (uint64) nhưng AI ép `np.array(..., dtype=int64)` → `OverflowError: Python int too large to convert to C long` với những ID băm lớn.
+- **Nhóm phát hiện bằng cách nào:** Chạy thử và đọc traceback.
+- **Cách sửa:** Giữ kiểu `uint64` khi chuyển pool ID sang numpy.
+
+### Lỗi 4 — Công thức sai số biên viết sai
+
+- **Người dùng / module:** Nhóm C07 / phần phân tích cỡ mẫu LLM
+- **Việc nhờ AI:** Tính sai số biên 95% cho cỡ mẫu.
+- **AI trả về sai như thế nào:** AI viết `1.96*100/sqrt(n)` (ra 8,765 cho n=500) thay vì đúng `1.96*sqrt(0.25/n)*100` (≈4,383 pp) — con số sai gần gấp đôi.
+- **Nhóm phát hiện bằng cách nào:** Đối chiếu với công thức lý thuyết thống kê chuẩn của khoảng tin cậy tỷ lệ.
+- **Cách sửa:** Dùng đúng công thức `1.96*sqrt(0.25/n)*100`; kiểm tra lại toàn bộ bảng sai số.
+
+### Lỗi 5 — File mẫu chính thức bị ghi đè bởi file bổ sung
+
+- **Người dùng / module:** Nhóm C07 / `data/assignments`
+- **Việc nhờ AI:** Tạo riêng file bổ sung 1.500 review.
+- **AI trả về sai như thế nào:** Trong quá trình thao tác, `reviews_C07_G13_mau_LLM.csv` (mẫu LLM chính thức 1.000, được config tham chiếu) bị ghi đè bằng nội dung 1.500 review bổ sung — mẫu chính thức bị mất khỏi file, phá đối chiếu 1.000/100.
+- **Nhóm phát hiện bằng cách nào:** Kiểm tra số dòng + cột của file: đáng lẽ 1.000 dòng với cột `Mẫu LLM/Nhãn tay`, giờ thấy 1.500 dòng cột `cohort`; so sánh với lịch sử git (`git show`).
+- **Cách sửa:** Khôi phục 1.000 ID chính thức từ `reviews_C07_G13.csv` (cột `Mẫu LLM`), dựng lại nội dung từ raw và ghi đè file về đúng mẫu chính thức.
 
 <!-- TODO: Tiếp tục thêm các lỗi khác khi gặp phải. Nếu nhóm chưa gặp lỗi nào
      thì ghi rõ "chưa gặp" — KHÔNG được bịa lỗi giả. -->
@@ -129,9 +157,11 @@
      Ví dụ: chạy pipeline 2 lần so sánh số; kiểm tra vài dòng dữ liệu thủ công;
     đối chiếu với tài liệu thư viện; so sánh KPI với con số công bố của Inside Airbnb... -->
 
-- **Cách 1:** _<mô tả>_
-- **Cách 2:** _<mô tả>_
-- **Cách 3:** _<mô tả>_
+- **Cách 1 — Kiểm tra tính tái lập (reproducibility):** chạy lại script chọn mẫu nhiều lần với cùng `seed = 42` → ra đúng cùng bộ review 1.000/1.500.
+- **Cách 2 — Đối chiếu nhiều nguồn:** so khớp `review_id` với raw bằng hai cách (so chuỗi trực tiếp + so hash); kiểm tra số dòng, số cột, `dtype` cột ID để chắc chắn không trùng lệch.
+- **Cách 3 — Kiểm chứng cấu trúc file:** file mẫu phải đúng số dòng (1.000 / 1.500 / 2.500), ID duy nhất, không trùng giữa hai nhóm, có đủ comment và không comment rỗng.
+- **Cách 4 — Kiểm tra tính ổn định dữ liệu:** xác nhận `comment`/`date` của cùng `review_id` không đổi qua các snapshot (so toàn bộ ~5,2 triệu cặp ID chung, 0 thay đổi).
+- **Cách 5 — So sánh với lý thuyết:** đối chiếu công thức sai số biên và kết quả KPI với định nghĩa trong `config` / Inside Airbnb.
 
 <!-- TODO: Điền các cách kiểm chứng cụ thể của nhóm. -->
 
