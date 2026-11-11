@@ -22,6 +22,9 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
+# Fix lỗi chia cho 0
+def _safe_div(a: float, b: float) -> float:
+    return a / b if b else 0.0
 
 def compute_metrics(y_true: list[str], y_pred: list[str]) -> dict[str, float]:
     """Tính accuracy, precision, recall, f1 (macro) cho bài toán 3 lớp.
@@ -38,7 +41,42 @@ def compute_metrics(y_true: list[str], y_pred: list[str]) -> dict[str, float]:
     """
     if len(y_true) != len(y_pred):
         raise ValueError("y_true và y_pred phải cùng độ dài.")
-    raise NotImplementedError("TODO: compute_metrics() chưa được triển khai.")
+    labels = ["pos", "neg", "neutral"]
+
+    # Chuẩn hóa, kiểm tra nhãn lạ và xây dựng confusion matrix
+    y_true = [str(x).strip().lower() for x in y_true]
+    y_pred = [str(x).strip().lower() for x in y_pred]
+    unknown = (set(y_true) | set(y_pred)) - set(labels)
+    if unknown:
+        raise ValueError(
+            f"Nhãn không hợp lệ: {sorted(unknown)}. Chỉ chấp nhận: {labels}."
+        )
+    matrix = {t: {p: 0 for p in labels} for t in labels}
+    for t, p in zip(y_true, y_pred):
+        matrix[t][p] += 1
+
+    precisions, recalls, f1s = [], [], []
+    for c in labels:
+        tp = matrix[c][c]
+        fp = sum(matrix[t][c] for t in labels) - tp
+        fn = sum(matrix[c].values()) - tp
+        p = _safe_div(tp, tp + fp)
+        r = _safe_div(tp, tp + fn)
+        f = _safe_div(2 * p * r, p + r)
+        precisions.append(p)
+        recalls.append(r)
+        f1s.append(f)
+
+    total = len(y_true)
+    correct = sum(matrix[c][c] for c in labels)   # tổng đường chéo
+
+    return {
+        "accuracy": _safe_div(correct, total),
+        "precision": sum(precisions) / len(labels),
+        "recall": sum(recalls) / len(labels),
+        "f1": sum(f1s) / len(labels),
+    }
+    #raise NotImplementedError("TODO: compute_metrics() chưa được triển khai.")        
 
 
 def run(config: dict[str, Any]) -> Any:
