@@ -108,7 +108,7 @@ kpi:
 
 llm:
   # TODO: Điền model Gemini nhóm đăng ký dùng (ví dụ gemini-2.0-flash)
-  model: "gemini-2.0-flash"
+  model: "gemini-3.5-flash"
   # Số review gửi LLM mỗi lần gọi (batch) — TODO: tinh chỉnh để tiết kiệm chi phí
   batch_size: 10
   # Số review lấy mẫu để chạy LLM (chạy thử nhỏ trước khi chạy lớn)
@@ -118,7 +118,7 @@ llm:
   # TODO: Ghi lại ngân sách/giới hạn chi phí của nhóm
   max_cost_usd: 5.0
   # Đường dẫn tới 1000 data của LLM: 
-  LLM_data: "data/assignments/reviews_C07_G13_mau_LLM.csv"
+  LLM_data: "data/assignments/reviews_C07_G13_LLM_2500.csv"
 
 baseline:
   # Baseline KHÔNG dùng LLM (regex + từ điển sentiment)
