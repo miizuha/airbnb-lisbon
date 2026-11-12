@@ -47,38 +47,10 @@ download:
   timeout_seconds: 120
   max_retries: 3
 
-filter:
-  # LỌC + LÀM SẠCH — CHỈ phục vụ bước LLM (module riêng `src/filter.py`).
-  # Nhóm chỉ được phân công MỘT phần dữ liệu (sheet «Listing»/«Review» trong
-  # workbook chia việc) để gọi LLM, nhằm giới hạn chi phí/khối lượng review.
-  # => Bước này KHÔNG dùng cho QA/KPI/viz: các bước đó vẫn chạy trên TOÀN BỘ
-  #    dữ liệu gốc (data/raw) trên máy/nhóm, KHÔNG lọc theo phân công.
-  # Giữ ĐÚNG phần dữ liệu được giao rồi LÀM SẠCH, ghi ra
-  # data/processed/<city>/<snapshot>/<table> cho riêng bước LLM dùng.
-  #   - listings : giữ dòng có id nằm trong sheet «Listing» của workbook phân công.
-  #   - calendar : giữ dòng có listing_id nằm trong sheet «Listing».
-  #   - reviews  : giữ dòng có id (review_id) nằm trong sheet «Review».
-  # Nguồn workbook: khoá `workbook` dưới đây -> biến môi trường
-  # FILTER_ASSIGNMENT_WORKBOOK -> đường dẫn mặc định. Nếu không có workbook, dùng
-  # CSV nhỏ trong data/assignments/{listings,reviews}_C07_G13.csv.
-  enabled: true               # false = không lọc, chạy trên toàn bộ dữ liệu
-  assignment:
-    # Đường dẫn workbook phân công (để trống để dùng mặc định / CSV fallback)
-    workbook: "/mnt/data/backs/Downloads/Phân công thành phố cho project cuối kỳ.xlsx"
-    klass: "C07"              # Lớp (chấp nhận "C07", "7" hoặc "UET.DSE2049 7")
-    group: "13"               # Nhóm
-  # Bước LÀM SẠCH dữ liệu (chuẩn hoá kiểu/định dạng cột) sau khi LỌC.
-  # Nguyên tắc: chỉ chuẩn hoá, KHÔNG xoá bản ghi (flag-not-delete).
-  clean:
-    enabled: true
-    # suffix "" = ghi đè chính tên bảng (data/processed/.../<table>) cho LLM dùng.
-    suffix: ""                # tiền tố tên file đã làm sạch ("" = ghi đè)
-    compression: "gzip"       # "gzip" | "infer" | null (không nén)
-
 qa:
   # QA chạy trên TOÀN BỘ dữ liệu nguyên bản (data/raw), KHÔNG lọc theo phân công.
-  # Trừ LLM (chỉ chạy phần được giao qua filter.py), mọi module khác (QA, KPI,
-  # baseline, evaluate, viz) vẫn phân tích toàn bộ dữ liệu ban đầu.
+  # LLM và baseline dùng file review đã chọn trong data/assignments/; các module
+  # còn lại vẫn phân tích toàn bộ dữ liệu ban đầu.
   # TODO: Bổ sung/điều chỉnh các luật QA (rule-based) theo yêu cầu môn học
   rules:
     - "row_count"                    # Số dòng mỗi bảng > 0 và ổn định giữa các snapshot

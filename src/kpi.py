@@ -9,11 +9,8 @@ Các KPI chính (định nghĩa trong configs/<city>.yaml -> kpi.metrics):
     - review_activity     : số review mới theo tháng (reviews).
     - minimum_nights_avg  : số đêm tối thiểu trung bình (listings).
 
-QUAN TRỌNG (phạm vi dữ liệu): bước ``filter`` (src/filter.py) CHỈ phục vụ
-module LLM — giữ đúng phần dữ liệu được phân công để gọi LLM. Mọi bước còn
-lại (QA, KPI, baseline, evaluate, viz) vẫn chạy trên TOÀN BỘ dữ liệu gốc đã
-qua QA, KHÔNG lọc theo phân công. Module này vì vậy chỉ đọc dữ liệu đầy đủ
-trong data/raw (hoặc bản QA), không dùng bản filtered của filter.py.
+QUAN TRỌNG (phạm vi dữ liệu): KPI đọc dữ liệu đầy đủ trong ``data/raw`` (hoặc
+bản QA), không dùng file review đã chọn cho LLM/baseline.
 
 Với control city: CHỈ tính các KPI tổng hợp (aggregate) để so sánh,
 không phân tích sâu.
@@ -321,4 +318,3 @@ def run(config: dict[str, Any]) -> None:
     for city, part in result.groupby("city"):
         part.to_csv(out_dir / f"kpi_{city}.csv", index=False)
         logger.info("Đã ghi %s (%d dòng)", out_dir / f"kpi_{city}.csv", len(part))
- 

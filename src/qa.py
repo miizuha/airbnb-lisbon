@@ -5,12 +5,9 @@ gốc đầy đủ, mỗi luật nhận dữ liệu và trả về một QAResul
 (city, luật, bảng, snapshot, pass/fail, số vi phạm, mô tả). Kết quả tổng hợp
 ghi ra ``reports/qa_report.csv``. KPI CHỈ được tính trên dữ liệu đã qua QA.
 
-QUAN TRỌNG (phạm vi dữ liệu): bước ``filter`` (src/filter.py) CHỈ phục vụ
-module LLM — giữ đúng phần dữ liệu được phân công để giới hạn chi phí gọi LLM.
-Mọi bước còn lại (QA, KPI, baseline, evaluate, viz) đều chạy trên TOÀN BỘ dữ
-liệu gốc (``data/raw``), KHÔNG lọc theo phân công. Vì vậy module QA NÀY không
-dùng danh sách ID phân công, mà đọc và kiểm toàn bộ dữ liệu nguyên bản của
-main city và control city.
+QUAN TRỌNG (phạm vi dữ liệu): module QA đọc và kiểm toàn bộ dữ liệu nguyên bản
+(``data/raw``) của main city và control city. File review dành cho LLM/baseline
+được chuẩn bị riêng trong ``data/assignments/``.
 
 Nguyên tắc quan trọng (flag-not-delete): các luật QA chỉ ĐÁNH DẤU (flag) các
 dòng/giá trị lỗi trong qa_report.csv — KHÔNG BAO GIỜ tự động XÓA dữ liệu; mọi
@@ -104,10 +101,8 @@ class QAResult:
 
 
 # ----------------------------------------------------------------------
-# LỌC THEO PHÂN CÔNG — uỷ quyền cho module chuyên trách src/filter.py (SRP)
+# Bí danh tương thích ngược cho các hàm tiện ích đọc ID cũ.
 # ----------------------------------------------------------------------
-# Toàn bộ logic đọc danh sách ID phân công và lọc dữ liệu nằm ở src/filter.py.
-# Ở đây chỉ giữ bí danh tương thích ngược để QA vẫn dùng được như trước.
 Assignment = Assignment              # tái xuất (re-export) từ src/filter.py
 _norm_id = norm_id                   # chuẩn hoá id (dùng nội bộ khi đọc chunk)
 _load_assignment_workbook = filter_mod._load_assignment_workbook
@@ -293,8 +288,7 @@ def _load(
 ) -> tuple[pd.DataFrame | None, list[str], int]:
     """Đọc header và dữ liệu cần thiết để QA trên TOÀN BỘ dữ liệu gốc.
 
-    KHÔNG lọc theo phân công: bước ``filter`` chỉ dành cho LLM, còn QA phải
-    kiểm toàn bộ dữ liệu của thành phố. Tham số ``assign`` giữ để tương thích
+    QA kiểm toàn bộ dữ liệu của thành phố. Tham số ``assign`` giữ để tương thích
     với lời gọi cũ nhưng ở đây luôn bỏ qua (không dùng).
 
     Args:

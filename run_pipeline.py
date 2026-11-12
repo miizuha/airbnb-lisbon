@@ -6,17 +6,14 @@ Chạy toàn bộ pipeline bằng MỘT dòng lệnh:
     python run_pipeline.py --config configs/bangkok.yaml
     python run_pipeline.py --config configs/bangkok.yaml --skip-llm
 
-Các bước (theo thứ tự):
-    1. Đọc và kiểm tra file cấu hình YAML.
-    2. Tải 4 snapshot x 3 bảng + geojson (main city) và KPI tổng hợp (control city).
-    3. Lọc dữ liệu toàn thành phố về đúng phần ĐƯỢC PHÂN CÔNG của nhóm
-       (theo danh sách ID trong sheet «Listing» / «Review») -> data/processed/.
-    4. Kiểm tra chất lượng dữ liệu (QA theo luật rule-based) -> reports/qa_report.csv.
-    5. Tính các KPI (chỉ trên dữ liệu đã qua QA) -> data/processed/.
-    6. Phân tích review bằng LLM (Gemini) — có cache, bỏ qua nếu --skip-llm.
-    7. Chạy baseline KHÔNG dùng LLM (regex + từ điển sentiment).
-    8. Đánh giá độ chính xác LLM & baseline so với hand labels (data/samples/).
-    9. Vẽ 4 nhóm hình (không gian, thời gian, so sánh, LLM) -> figures/.
+Sau khi đọc và kiểm tra cấu hình YAML, pipeline chạy:
+    1. Tải 4 snapshot x 3 bảng + geojson (main city) và KPI tổng hợp (control city).
+    2. Kiểm tra chất lượng dữ liệu (QA theo luật rule-based) -> reports/qa_report.csv.
+    3. Tính các KPI (chỉ trên dữ liệu đã qua QA) -> data/processed/.
+    4. Phân tích review bằng LLM (Gemini) — có cache, bỏ qua nếu --skip-llm.
+    5. Chạy baseline KHÔNG dùng LLM (regex + từ điển sentiment).
+    6. Đánh giá độ chính xác LLM & baseline so với hand labels (data/samples/).
+    7. Vẽ 4 nhóm hình (không gian, thời gian, so sánh, LLM) -> figures/.
 
 TODO: Mỗi bước hiện là khung sườn (skeleton) — các thành viên được phân công
       sẽ điền phần thực hiện của mình trong src/<module>.py tương ứng.
@@ -32,7 +29,7 @@ from pathlib import Path
 # Cho phép chạy từ thư mục gốc của dự án mà không cần cài package
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from src import baseline, download, evaluate, filter, kpi, llm, qa, viz  # noqa: E402
+from src import baseline, download, evaluate, kpi, llm, qa, viz  # noqa: E402
 from src.config_loader import load_config  # noqa: E402
 
 logging.basicConfig(
@@ -85,35 +82,31 @@ def main() -> int:
 
     # Bước 1: Tải dữ liệu
     download.run(config)
-    logger.info("[1/8] Tải dữ liệu — xong")
+    logger.info("[1/7] Tải dữ liệu — xong")
 
-    # Bước 2: Lọc dữ liệu về đúng phần ĐƯỢC PHÂN CÔNG -> data/processed/
-    filter.run(config)
-    logger.info("[2/8] Lọc dữ liệu theo phân công — xong")
-
-    # Bước 3: Kiểm tra chất lượng (QA) -> reports/qa_report.csv
+    # Bước 2: Kiểm tra chất lượng (QA) -> reports/qa_report.csv
     qa.run(config)
-    logger.info("[3/8] Kiểm tra chất lượng (QA) — xong")
+    logger.info("[2/7] Kiểm tra chất lượng (QA) — xong")
 
-    # Bước 4: Tính KPI -> data/processed/
+    # Bước 3: Tính KPI -> data/processed/
     kpi.run(config)
-    logger.info("[4/8] Tính KPI — xong")
+    logger.info("[3/7] Tính KPI — xong")
 
-    # Bước 5: Phân tích review bằng LLM (Gemini) — có cache, tôn trọng --skip-llm
+    # Bước 4: Phân tích review bằng LLM (Gemini) — có cache, tôn trọng --skip-llm
     llm.run(config, skip_llm=args.skip_llm)
-    logger.info("[5/8] Phân tích review bằng Gemini — xong")
+    logger.info("[4/7] Phân tích review bằng Gemini — xong")
 
-    # Bước 6: Baseline không dùng LLM
+    # Bước 5: Baseline không dùng LLM
     baseline.run(config)
-    logger.info("[6/8] Baseline không dùng LLM — xong")
+    logger.info("[5/7] Baseline không dùng LLM — xong")
 
-    # Bước 7: Đánh giá độ chính xác (LLM & baseline vs hand labels)
+    # Bước 6: Đánh giá độ chính xác (LLM & baseline vs hand labels)
     evaluate.run(config)
-    logger.info("[7/8] Đánh giá độ chính xác — xong")
+    logger.info("[6/7] Đánh giá độ chính xác — xong")
 
-    # Bước 8: Trực quan hoá -> figures/
+    # Bước 7: Trực quan hoá -> figures/
     viz.run(config)
-    logger.info("[8/8] Trực quan hoá — xong")
+    logger.info("[7/7] Trực quan hoá — xong")
 
     logger.info("=== Pipeline hoàn tất ===")
     return 0

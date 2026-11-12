@@ -11,13 +11,13 @@ Nhóm xây dựng một pipeline phân tích end-to-end, đáng tin cậy và t�
 
 Ngoài ra có một **thành phố đối chứng (control city)** — chỉ tính các KPI tổng hợp (aggregate) để so sánh, không phân tích sâu.
 
-Pipeline bao gồm: tải dữ liệu → làm sạch + kiểm tra chất lượng (QA) trên toàn bộ dữ liệu → tính KPI → phân tích đánh giá bằng LLM (Gemini) trên phần dữ liệu được phân công → baseline không dùng LLM → đánh giá chất lượng → trực quan hoá. Tất cả được điều khiển bởi một file cấu hình YAML và chạy bằng một dòng lệnh.
+Pipeline bao gồm: tải dữ liệu → kiểm tra chất lượng (QA) trên toàn bộ dữ liệu → tính KPI → phân tích đánh giá bằng LLM (Gemini) trên file review đã được chuẩn bị cho nhóm → baseline không dùng LLM → đánh giá chất lượng → trực quan hoá. Tất cả được điều khiển bởi một file cấu hình YAML và chạy bằng một dòng lệnh.
 
 ## Kiến trúc pipeline và phạm vi dữ liệu
 
 > 🔑 **Lưu ý quan trọng về phạm vi dữ liệu:**
-> - **LLM** (`src/llm.py`): là module DUY NHẤT chạy trên phần dữ liệu được phân công cho nhóm (lọc qua `src/filter.py`), nhằm giới hạn chi phí gọi Gemini API và khối lượng review cần xử lý.
-> - **Mọi module còn lại** (QA, KPI, baseline, evaluate, viz): chạy trên **toàn bộ dữ liệu gốc** của thành phố (`data/raw`), không lọc theo phân công.
+> - **LLM** (`src/llm.py`) và **baseline** (`src/baseline.py`) đọc file review đã được chuẩn bị trong `data/assignments/`.
+> - **Các module dữ liệu thị trường** (QA, KPI, viz) chạy trên **toàn bộ dữ liệu gốc** của thành phố (`data/raw`).
 
 ## Cấu trúc dự án
 
@@ -29,7 +29,6 @@ Pipeline bao gồm: tải dữ liệu → làm sạch + kiểm tra chất lượ
 ├── src/
 │   ├── config_loader.py    # Đọc + kiểm tra config YAML
 │   ├── download.py         # Tải 4 snapshot × 3 bảng + geojson (main + control city)
-│   ├── filter.py           # Lọc dữ liệu về phần ĐƯỢC PHÂN CÔNG → CHỈ cho LLM dùng
 │   ├── qa.py               # Kiểm tra chất lượng dữ liệu (TOÀN BỘ dữ liệu gốc)
 │   ├── kpi.py              # Tính các chỉ số KPI (trên dữ liệu đã QA — TOÀN BỘ)
 │   ├── llm.py              # Gọi Gemini API để structured hóa reviews (Pydantic + cache)
@@ -39,7 +38,7 @@ Pipeline bao gồm: tải dữ liệu → làm sạch + kiểm tra chất lượ
 ├── data/
 │   ├── raw/                # Dữ liệu gốc tải về (KHÔNG BAO GIỜ sửa đổi)
 │   ├── assignments/        # Danh sách ID được phân công cho nhóm (Listing/Review)
-│   ├── processed/          # Dữ liệu đã lọc + sạch (dùng cho LLM) + KPI + kết quả LLM/baseline
+│   ├── processed/          # KPI + kết quả LLM/baseline
 │   └── samples/            # Hand labels (≥100 nhãn) dùng để đánh giá
 ├── figures/                # Các hình vẽ tự sinh bởi pipeline
 ├── reports/                # Báo cáo QA (qa_report.csv), chi phí LLM, v.v.
@@ -54,11 +53,10 @@ Pipeline bao gồm: tải dữ liệu → làm sạch + kiểm tra chất lượ
 | Module | Công việc | Dữ liệu đầu vào | Dữ liệu đầu ra |
 |--------|-----------|-----------------|-----------------|
 | `download.py` | Tải 4 snapshot × 3 bảng (listings, calendar, reviews) + geojson | URL từ config | `data/raw/<city>/<snapshot>/` |
-| `filter.py` | Lọc dữ liệu về đúng phần được phân công, làm sạch kiểu cột | `data/raw/` (toàn bộ) | `data/processed/<city>/<snapshot>/` — CHỈ cho LLM |
 | `qa.py` | Chạy bộ quy tắc QA trên toàn bộ dữ liệu (không lọc) | `data/raw/` | `reports/qa_report.csv` |
 | `kpi.py` | Tính 7 KPI (median_price, avg_price, room_type_proportion, occupancy_rate, listing_growth, review_activity, minimum_nights_avg) | `data/raw/` (full, đã QA) | `data/processed/kpi_*.parquet` |
-| `llm.py` | Gọi Gemini API để trích xuất sentiment + chủ đề từ reviews | `data/processed/` (phần được phân công) | `data/processed/llm_results.parquet` |
-| `baseline.py` | Baseline rule-based (regex + từ điển sentiment) | `data/raw/` (full) | `data/processed/baseline_results.parquet` |
+| `llm.py` | Gọi Gemini API để trích xuất sentiment + chủ đề từ reviews | `data/assignments/` (file review đã chọn) | `data/processed/llm_results.parquet` |
+| `baseline.py` | Baseline rule-based (regex + từ điển sentiment) | `data/assignments/` (file review đã chọn) | `reports/baseline_results.parquet` |
 | `evaluate.py` | So sánh LLM & baseline vs hand labels | `data/samples/hand_labels.csv` | Metrics (accuracy, precision, recall, f1) |
 | `viz.py` | Vẽ 4 nhóm hình (spatial, temporal, comparison, llm) | Các kết quả ở trên | `figures/` |
 
