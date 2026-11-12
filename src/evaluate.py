@@ -92,5 +92,94 @@ def run(config: dict[str, Any]) -> Any:
           (evaluate.hand_labels_file), gọi compute_metrics cho từng phương
           pháp, ghi reports/evaluation_report.csv và log tóm tắt.
     """
-    logger.info("Bước đánh giá — TODO: triển khai đầy đủ.")
-    raise NotImplementedError("TODO: evaluate.run() chưa được triển khai.")
+    from pathlib import Path
+
+    import pandas as pd
+
+    evaluate_config = config.get("evaluate", {})
+    paths_config = config.get("paths", {})
+    llm_config = config.get("llm", {})
+
+    # Stage 1: Xác định các file đầu vào và thư mục đầu ra.
+    hand_file = Path(evaluate_config["hand_labels_file"]).resolve()
+    llm_file = Path(
+        evaluate_config.get(
+            "llm_results_file",
+            llm_config.get("cache_file", "data/processed/llm_results.parquet"),
+        )
+    ).resolve()
+    reports_dir = Path(paths_config.get("reports_dir", "reports")).resolve()
+    processed_dir = Path(
+        paths_config.get("processed_dir", "data/processed")
+    ).resolve()
+    baseline_value = evaluate_config.get("baseline_results_file")
+    baseline_file = (
+        Path(baseline_value).resolve()
+        if baseline_value
+        else reports_dir / "baseline_results.parquet"
+    )
+    if not baseline_file.exists():
+        baseline_file = processed_dir / "baseline_results.parquet"
+
+    # Stage 2: Đọc nhãn tay, kết quả LLM và kết quả baseline.
+    hand = pd.read_csv(hand_file, dtype={"review_id": "string"})
+    llm = pd.read_parquet(llm_file)
+    baseline = pd.read_parquet(baseline_file)
+
+    # Stage 3: Chuẩn hóa tên cột và review_id để có thể ghép dữ liệu.
+    for frame in (hand, llm, baseline):
+        frame.columns = [str(column).replace("\ufeff", "").strip().lower()
+                         for column in frame.columns]
+        frame["review_id"] = frame["review_id"].astype("string").str.strip()
+
+    labels = {
+        "positive": "pos", "pos": "pos",
+        "negative": "neg", "neg": "neg",
+        "mixed": "neutral", "neutral": "neutral",
+    }
+
+    # Stage 4: Đưa các bảng về cùng schema và chuẩn hóa nhãn.
+    hand = hand.rename(columns={"label": "truth"})[["review_id", "truth"]]
+    llm = llm.rename(columns={"sentiment": "prediction"})[
+        ["review_id", "prediction"]
+    ]
+    baseline = baseline[["review_id", "predicted_label"]].rename(
+        columns={"predicted_label": "prediction"}
+    )
+
+    for frame, column in (
+        (hand, "truth"), (llm, "prediction"), (baseline, "prediction")
+    ):
+        frame[column] = (
+            frame[column].astype("string").str.strip().str.lower().map(labels)
+        )
+        frame.dropna(subset=["review_id", column], inplace=True)
+        frame.drop_duplicates("review_id", keep="last", inplace=True)
+
+    # Stage 5: Ghép dự đoán với hand labels và tính các chỉ số.
+    metrics_to_save = evaluate_config.get(
+        "metrics", ["accuracy", "precision", "recall", "f1"]
+    )
+    metrics_to_save = [str(metric).lower() for metric in metrics_to_save]
+    results: dict[str, dict[str, float]] = {}
+    rows: list[dict[str, Any]] = []
+
+    for method, predictions in (("llm", llm), ("baseline", baseline)):
+        merged = hand.merge(predictions, on="review_id", how="inner")
+        if merged.empty:
+            raise ValueError(f"Không có review_id giao nhau cho phương pháp {method}.")
+        metrics = compute_metrics(
+            merged["truth"].tolist(), merged["prediction"].tolist()
+        )
+        results[method] = {name: metrics[name] for name in metrics_to_save}
+        rows.append({"method": method, **results[method]})
+
+    # Stage 6: Ghi kết quả đánh giá ra file CSV.
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    report_file = reports_dir / "evaluation_report.csv"
+    pd.DataFrame(rows, columns=["method", *metrics_to_save]).to_csv(
+        report_file, index=False, encoding="utf-8-sig"
+    )
+
+    logger.info("Đã ghi báo cáo đánh giá: %s", report_file)
+    return {**results, "report_file": str(report_file)}
