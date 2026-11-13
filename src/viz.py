@@ -19,7 +19,12 @@ from __future__ import annotations
 
 import logging
 from typing import Any
+import os
+from pathlib import Path
 
+import pandas as pd
+import geopandas as gpd
+import seaborn as sns
 import matplotlib
 
 # Chạy không cần màn hình (server/CI) trước khi import pyplot
@@ -54,7 +59,23 @@ def plot_spatial(config: dict[str, Any]) -> None:
     TODO (member phụ trách viz): dùng geopandas đọc neighbourhoods.geojson,
           join với KPI theo neighbourhood_cleansed rồi vẽ choropleth.
     """
-    raise NotImplementedError("TODO: plot_spatial() chưa được triển khai.")
+    df=pd.read_csv("data/processed/kpi_lisbon.csv")
+    df=df[df["kpi"]=="median_price_by_area"]
+    if df.empty: return 
+    geo=gpd.read_file("data/raw/lisbon/2025-09-21/neighbourhoods.geojson")
+    geo = geo.merge(df,left_on="neighbourhood",right_on="group",how="left")
+    # Vẽ bản đồ màu theo giá
+    fig, ax = plt.subplots(figsize=(10, 8))
+    geo.plot(
+        column="value",
+        cmap="YlOrRd",
+        legend=True,
+        edgecolor="white",
+        ax=ax
+    )
+    ax.set_title("Median Price by Neighbourhood")
+    ax.set_axis_off()
+    save_figure(fig, "figures/spatial_median_price.png")
 
 
 def plot_temporal(config: dict[str, Any]) -> None:
@@ -66,7 +87,29 @@ def plot_temporal(config: dict[str, Any]) -> None:
     TODO (member phụ trách viz): line chart giá trung vị, số listing,
           số review theo tháng từ các file KPI trong data/processed/.
     """
-    raise NotImplementedError("TODO: plot_temporal() chưa được triển khai.")
+    df = pd.read_csv("data/processed/kpi_lisbon.csv")
+    metrics = ["median_price", "listing_growth", "review_activity"]
+    for metric in metrics:
+        data = df[df["kpi"] == metric].copy()
+        if data.empty:
+            continue
+        data["snapshot"] = pd.to_datetime(data["snapshot"])
+        # Sắp xếp snapshot theo thời gian
+        data = data.sort_values("snapshot")
+        # Vẽ biểu đồ đường
+        fig, ax = plt.subplots(figsize=(10, 5))
+        sns.lineplot(
+            data=data,
+            x="snapshot",
+            y="value",
+            marker="o",
+            ax=ax
+        )
+        ax.set_title(f"{metric} over time")
+        ax.set_xlabel("Snapshot")
+        ax.set_ylabel(metric)
+        # Lưu hình
+        save_figure(fig, f"figures/temporal_{metric}.png")
 
 
 def plot_comparison(config: dict[str, Any]) -> None:
@@ -78,7 +121,32 @@ def plot_comparison(config: dict[str, Any]) -> None:
     TODO (member phụ trách viz): grouped bar/line so sánh KPI tổng hợp
           của 2 thành phố qua 4 snapshot.
     """
-    raise NotImplementedError("TODO: plot_comparison() chưa được triển khai.")
+    lisbon = pd.read_csv("data/processed/kpi_lisbon.csv")
+    porto = pd.read_csv("data/processed/kpi_porto.csv")
+    df = pd.concat([lisbon, porto], ignore_index=True)
+    metrics = ["median_price", "avg_price", "occupancy_rate"]
+    for metric in metrics:
+        data = df[df["kpi"] == metric].copy()
+        if data.empty:
+            continue
+        # Chuyển snapshot thành ngày tháng
+        data["snapshot"] = pd.to_datetime(data["snapshot"])
+
+        # Vẽ biểu đồ cột so sánh
+        fig, ax = plt.subplots(figsize=(10, 5))
+        sns.barplot(
+            data=data,
+            x="snapshot",
+            y="value",
+            hue="city",
+            ax=ax
+        )
+        ax.set_title(f"{metric}: Lisbon vs Porto")
+        ax.set_xlabel("Snapshot")
+        ax.set_ylabel(metric)
+        ax.legend(title="City")
+        # Lưu hình
+        save_figure(fig, f"figures/comparison_{metric}.png")
 
 
 def plot_llm_results(config: dict[str, Any]) -> None:
