@@ -106,10 +106,9 @@ evaluate:
   metrics: ["accuracy", "precision", "recall", "f1"]
 
 viz:
-  # 4 nhóm hình: không gian, thời gian, so sánh main vs control, phân tích LLM
-  # TODO: Liệt kê/bổ sung các hình cụ thể nhóm muốn vẽ
+  # Bật/tắt từng nhóm hình bằng cách thêm/xoá tên trong danh sách
   groups:
     - "spatial"      # Bản đồ giá/theo khu vực (geojson + geopandas)
-    - "temporal"     # Xu hướng theo snapshot/tháng
-    - "comparison"   # So sánh main city vs control city
+    - "room_type_proportion"  # Heatmap cơ cấu loại phòng theo snapshot
+    - "monthly_reviews"       # Số review theo tháng từ snapshot mới nhất
     - "llm"          # Kết quả phân tích review bằng LLM

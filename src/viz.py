@@ -1,25 +1,14 @@
-"""Trực quan hoá: vẽ 4 nhóm hình từ kết quả pipeline.
-
-4 nhóm hình (theo config viz.groups):
-    - spatial    : bản đồ giá/KPI theo khu vực (geopandas + neighbourhoods.geojson).
-    - temporal   : xu hướng theo snapshot/tháng (giá, số listing, review...).
-    - comparison : so sánh main city vs control city (các KPI tổng hợp).
-    - llm        : kết quả phân tích review bằng LLM (phân bố sentiment,
-                  các khía cạnh được nhắc tới, so sánh với baseline...).
-
-Mọi hình được lưu vào figures/ (không show màn hình để chạy headless).
-
-TODO (member phụ tranh viz):
-    - Dùng matplotlib + geopandas; cố định style (seaborn) cho đồng bộ.
-    - Đặt tên file có ý nghĩa: figures/<group>_<nội_dung>.png (dpi >= 150).
-    - Mọi bước chọn màu/mẫu ngẫu nhiên đều dùng seed từ config.
-"""
+"""Vẽ bản đồ, xu hướng thời gian và kết quả LLM; lưu PNG, không mở cửa sổ."""
 
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Any
 
+import pandas as pd
+import geopandas as gpd
+import seaborn as sns
 import matplotlib
 
 # Chạy không cần màn hình (server/CI) trước khi import pyplot
@@ -29,78 +18,149 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
-# Đặt seed matplotlib để tái lập được
-plt.rcParams["figure.dpi"] = 150
 
-
-def save_figure(fig: Any, path: str) -> None:
-    """Lưu một figure xuống figures/ rồi đóng để giải phóng bộ nhớ.
-
-    Args:
-        fig: Đối tượng matplotlib Figure.
-        path: Đường dẫn file đích (ví dụ "figures/spatial_median_price.png").
-    """
-    fig.savefig(path, bbox_inches="tight")
+def save_figure(fig: Any, path: str | Path) -> None:
+    """Tạo thư mục, lưu hình ở 150 dpi rồi đóng để giải phóng bộ nhớ."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
     logger.info("Đã lưu hình: %s", path)
 
 
 def plot_spatial(config: dict[str, Any]) -> None:
-    """Vẽ các hình không gian (bản đồ theo khu vực).
+    """Vẽ giá trung vị theo khu vực ở snapshot mới nhất có KPI."""
+    city = config["city"]["main"]
+    df = pd.read_csv(Path(config["paths"]["processed_dir"]) / f"kpi_{city['name']}.csv")
+    data = df[df["kpi"] == "median_price_by_area"].copy()
+    if data.empty:
+        return
+    snapshot = data["snapshot"].max()
+    data = data[data["snapshot"] == snapshot]
+    geo_path = Path(config["paths"]["raw_dir"]) / city["name"] / snapshot
+    geo_path = geo_path / config["download"]["geojson"]
+    if not geo_path.is_file():
+        raise FileNotFoundError(geo_path)
+    geo = gpd.read_file(geo_path)
+    geo = geo.merge(data, left_on="neighbourhood", right_on="group", how="left")
+    fig, ax = plt.subplots(figsize=(10, 8))
+    geo.plot(
+        column="value",
+        cmap="YlOrRd",
+        legend=True,
+        edgecolor="white",
+        missing_kwds={"color": "lightgrey"},
+        legend_kwds={"label": f"Price ({city['currency']}/night)"},
+        ax=ax,
+    )
+    ax.set_title(f"{city['name'].title()}: median price by neighbourhood ({snapshot})")
+    ax.set_axis_off()
+    save_figure(fig, Path(config["paths"]["figures_dir"]) / "spatial_median_price.png")
 
-    Args:
-        config: Dict cấu hình đã qua load_config().
 
-    TODO (member phụ trách viz): dùng geopandas đọc neighbourhoods.geojson,
-          join với KPI theo neighbourhood_cleansed rồi vẽ choropleth.
-    """
-    raise NotImplementedError("TODO: plot_spatial() chưa được triển khai.")
+def plot_room_type_proportion(config: dict[str, Any]) -> None:
+    """Vẽ heatmap cơ cấu loại phòng qua các snapshot."""
+    city = config["city"]["main"]
+    df = pd.read_csv(Path(config["paths"]["processed_dir"]) / f"kpi_{city['name']}.csv")
+    data = df[df["kpi"] == "room_type_proportion"]
+    if data.empty:
+        return
+    shares = data.pivot(index="snapshot", columns="group", values="value")
+    shares = shares.reindex(sorted(city["snapshots"]))
+    if shares.isna().any().any():
+        logger.warning("Thiếu tỷ lệ loại phòng, bỏ qua biểu đồ cơ cấu phòng.")
+        return
+    # Hàng = loại phòng, cột = snapshot; tỷ lệ tính bằng %.
+    shares = shares.T * 100
+    shares = shares.sort_values(by=shares.columns[-1], ascending=False)
+    fig, ax = plt.subplots(figsize=(11, 5))
+    sns.heatmap(
+        shares, annot=True, fmt=".2f", cmap="Blues", vmin=0, vmax=100,
+        linewidths=1, ax=ax, cbar_kws={"label": "Share of listings (%)"},
+    )
+    ax.set_title(f"{city['name'].title()}: room type share (%)")
+    ax.set_xlabel("Snapshot")
+    ax.set_ylabel("")
+    ax.tick_params(axis="y", rotation=0)
+    fig.tight_layout()
+    save_figure(fig, Path(config["paths"]["figures_dir"]) / "temporal_room_type_proportion.png")
 
 
-def plot_temporal(config: dict[str, Any]) -> None:
-    """Vẽ các hình thời gian (xu hướng theo snapshot/tháng).
-
-    Args:
-        config: Dict cấu hình đã qua load_config().
-
-    TODO (member phụ trách viz): line chart giá trung vị, số listing,
-          số review theo tháng từ các file KPI trong data/processed/.
-    """
-    raise NotImplementedError("TODO: plot_temporal() chưa được triển khai.")
-
-
-def plot_comparison(config: dict[str, Any]) -> None:
-    """Vẽ các hình so sánh main city vs control city.
-
-    Args:
-        config: Dict cấu hình đã qua load_config().
-
-    TODO (member phụ trách viz): grouped bar/line so sánh KPI tổng hợp
-          của 2 thành phố qua 4 snapshot.
-    """
-    raise NotImplementedError("TODO: plot_comparison() chưa được triển khai.")
+def plot_monthly_reviews(config: dict[str, Any]) -> None:
+    """Vẽ số review theo tháng từ snapshot mới nhất có KPI review."""
+    city = config["city"]["main"]
+    df = pd.read_csv(Path(config["paths"]["processed_dir"]) / f"kpi_{city['name']}.csv")
+    data = df[df["kpi"] == "review_activity"].copy()
+    if data.empty:
+        return
+    # Mỗi snapshot chứa lại lịch sử review: chỉ dùng bản mới nhất.
+    data = data[data["snapshot"] == data["snapshot"].max()].copy()
+    data["group"] = pd.to_datetime(data["group"])  # Cột group lưu tháng review.
+    data = data.sort_values("group")
+    fig, ax = plt.subplots(figsize=(10, 5))
+    ax.plot(data["group"], data["value"], marker="o")
+    ax.set_title(f"{city['name'].title()}: Number of reviews")
+    ax.set_xlabel("Month")
+    ax.set_ylabel("Number of reviews")
+    fig.autofmt_xdate()
+    save_figure(fig, Path(config["paths"]["figures_dir"]) / "temporal_review_activity.png")
 
 
 def plot_llm_results(config: dict[str, Any]) -> None:
-    """Vẽ các hình về kết quả phân tích LLM (và so với baseline).
+    """Vẽ sentiment và số review khen/chê từng khía cạnh từ cache LLM."""
+    df = pd.read_parquet(config["llm"]["cache_file"])
+    if df.empty:
+        logger.warning("Cache LLM rỗng, bỏ qua biểu đồ LLM.")
+        return
+    df = df.drop_duplicates("review_id", keep="last")
+    output_dir = Path(config["paths"]["figures_dir"])
+    counts = df["sentiment"].value_counts().reindex(
+        ["positive", "mixed", "negative"], fill_value=0
+    )
+    fig, ax = plt.subplots(figsize=(7, 5))
+    counts.plot.bar(ax=ax, color=["#55a868", "#e5ae38", "#c44e52"], rot=0)
+    ax.set_title(f"LLM sentiment ({len(df)} reviews)")
+    ax.set_xlabel("Sentiment")
+    ax.set_ylabel("Number of reviews")
+    save_figure(fig, output_dir / "llm_sentiment.png")
 
-    Args:
-        config: Dict cấu hình đã qua load_config().
-
-    TODO (member phụ trách viz): phân bố sentiment, tần suất khía cạnh,
-          so sánh chỉ số LLM vs baseline từ reports/evaluation_report.csv.
-    """
-    raise NotImplementedError("TODO: plot_llm_results() chưa được triển khai.")
+    # explode tách danh sách khía cạnh thành các dòng để đếm.
+    aspects = pd.DataFrame({
+        "Positive": df["aspects_positive"].explode().value_counts(),
+        "Negative": df["aspects_negative"].explode().value_counts(),
+    }).fillna(0)
+    if aspects.empty:
+        return
+    aspects = aspects.loc[aspects.sum(axis=1).sort_values().index]
+    aspects = aspects.rename(index={
+        "accur": "Accuracy", "amen": "Amenities", "bldg": "Building",
+        "checkin": "Check-in", "clean": "Cleanliness", "comfort": "Comfort",
+        "decor": "Decor", "hood": "Neighbourhood", "host": "Host",
+        "loc": "Location", "noise": "Noise", "space": "Space",
+        "value": "Value", "view": "View",
+    })
+    fig, ax = plt.subplots(figsize=(10, 7))
+    aspects.plot.barh(ax=ax, color=["#55a868", "#c44e52"])
+    ax.set_title("LLM: positive and negative aspects")
+    ax.set_xlabel("Number of reviews mentioning the aspect")
+    ax.set_ylabel("Aspect")
+    save_figure(fig, output_dir / "llm_aspects.png")
 
 
 def run(config: dict[str, Any]) -> None:
-    """Vẽ tất cả các nhóm hình đã bật trong config viz.groups.
-
-    Args:
-        config: Dict cấu hình đã qua load_config().
-
-    TODO (member phụ trách viz): gọi các hàm plot_* theo config,
-          bắt NotImplementedError để bỏ qua nhóm chưa hoàn thiện.
-    """
-    logger.info("Bước trực quan hoá — TODO: triển khai đầy đủ.")
-    raise NotImplementedError("TODO: viz.run() chưa được triển khai.")
+    """Chạy các nhóm trong viz.groups; báo và bỏ qua nhóm thiếu file đầu vào."""
+    sns.set_theme(style="whitegrid")
+    for group in config["viz"]["groups"]:
+        try:
+            if group == "spatial":
+                plot_spatial(config)
+            elif group == "room_type_proportion":
+                plot_room_type_proportion(config)
+            elif group == "monthly_reviews":
+                plot_monthly_reviews(config)
+            elif group == "llm":
+                plot_llm_results(config)
+            else:
+                logger.warning("Nhóm hình không hỗ trợ: %s", group)
+        except FileNotFoundError as exc:
+            logger.warning("Bỏ qua nhóm %s vì thiếu file: %s", group, exc)
