@@ -7,10 +7,11 @@ Thông tin nhóm
 
 | **Slot** | **Họ tên** | **MSSV** | **GitHub / liên hệ** |
 | -------- | ---------- | -------- | -------------------- |
-| Member 1 | _TODO_     | _TODO_   | _TODO_               |
-| Member 2 | _TODO_     | _TODO_   | _TODO_               |
-| Member 3 | _TODO_     | _TODO_   | _TODO_               |
-| Member 4 | _TODO_     | _TODO_   | _TODO_               |
+| Member 1 | Nguyễn Lê Ngọc Bách     | _TODO_   | _TODO_               |
+| Member 2 | Nguyễn Hoàng Long    | _TODO_   | _TODO_               |
+| Member 3 | Nguyễn Trương Kiến Anh     | _TODO_   | _TODO_               |
+| Member 4 | Đinh Sỹ Đức    | _TODO_   | _TODO_               |
+| Member 5 | Nguyễn Bảo Anh    | _TODO_   | _TODO_               |
 
 Thành phố phân tích
 
