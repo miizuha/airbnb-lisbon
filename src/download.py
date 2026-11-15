@@ -190,50 +190,47 @@ def run(config: dict[str, Any]) -> None:
     raw_dir = Path(config["paths"]["raw_dir"]) # lấy đường dẫn thư mục raw từ config
     failures: list[str] = [] # danh sách lưu trữ các lỗi xảy ra trong quá trình tải dữ liệu
  
-    for role in ("main", "control"): # vòng lặp qua từng vai trò thành phố: main và control
-        city = config["city"].get(role)
-        if not city: # nếu không có cấu hình cho vai trò này, bỏ qua và tiếp tục vòng lặp
-            continue
-        tables = city.get("tables", dl["tables"])
-        geo = dl["geojson"] if role == "main" else None
-        wanted = list(tables) + ([geo] if geo else [])
- 
-        for snapshot in city["snapshots"]: # vòng lặp qua từng snapshot của thành phố
-            dest_dir = raw_dir / city["name"] / snapshot # đường dẫn thư mục đích để lưu file tải về
-            missing = [name for name in wanted if not _has(dest_dir / name)] # danh sách các file còn thiếu trong snapshot
- 
-            # Chỉ gọi mạng cho file còn thiếu -> chạy lại offline vẫn ổn
-            if missing: # nếu còn file thiếu, dựng URL và tải về
+    city = config["city"]["main"]
+    tables = city.get("tables", dl["tables"])
+    geo = dl["geojson"]
+    wanted = list(tables) + ([geo] if geo else [])
+
+    for snapshot in city["snapshots"]: # vòng lặp qua từng snapshot của thành phố
+        dest_dir = raw_dir / city["name"] / snapshot # đường dẫn thư mục đích để lưu file tải về
+        missing = [name for name in wanted if not _has(dest_dir / name)] # danh sách các file còn thiếu trong snapshot
+
+        # Chỉ gọi mạng cho file còn thiếu -> chạy lại offline vẫn ổn
+        if missing: # nếu còn file thiếu, dựng URL và tải về
+            try:
+                urls = build_urls(
+                    city["base_url"],
+                    snapshot,
+                    [name for name in missing if name != geo],
+                    geo if geo in missing else None,
+                )
+            except RuntimeError as exc: # nếu không tìm được URL hoạt động, lưu thông báo lỗi vào danh sách failures và tiếp tục vòng lặp
+                failures.append(f"{city['name']}/{snapshot}: {exc}")
+                continue
+            for filename, url in urls.items(): # vòng lặp qua từng file cần tải, gọi download_file để tải về
                 try:
-                    urls = build_urls(
-                        city["base_url"],
-                        snapshot,
-                        [name for name in missing if name != geo],
-                        geo if geo in missing else None,
+                    download_file(
+                        url,
+                        dest_dir / filename,
+                        timeout=dl["timeout_seconds"],
+                        max_retries=dl["max_retries"],
                     )
-                except RuntimeError as exc: # nếu không tìm được URL hoạt động, lưu thông báo lỗi vào danh sách failures và tiếp tục vòng lặp
-                    failures.append(f"{city['name']}/{snapshot}: {exc}")
-                    continue
-                for filename, url in urls.items(): # vòng lặp qua từng file cần tải, gọi download_file để tải về
-                    try:
-                        download_file(
-                            url,
-                            dest_dir / filename,
-                            timeout=dl["timeout_seconds"],
-                            max_retries=dl["max_retries"],
-                        )
-                    except RuntimeError as exc: # nếu tải thất bại sau tất cả các lần thử, lưu thông báo lỗi vào danh sách failures
-                        failures.append(str(exc))
-            else: # nếu tất cả các file đã tồn tại, log thông báo bỏ qua tải
-                logger.info("Đủ file, bỏ qua tải: %s/%s", city["name"], snapshot)
- 
-            # Kiểm tra mọi file của snapshot (kể cả file có sẵn từ trước)
-            for name in wanted: # vòng lặp qua từng file cần kiểm tra, gọi verify_file để kiểm tra file đã tải về
-                problem = verify_file(dest_dir / name)
-                if problem: # nếu có vấn đề với file, lưu thông báo lỗi vào danh sách failures
-                    failures.append(f"{city['name']}/{snapshot}/{name}: {problem}")
- 
+                except RuntimeError as exc: # nếu tải thất bại sau tất cả các lần thử, lưu thông báo lỗi vào danh sách failures
+                    failures.append(str(exc))
+        else: # nếu tất cả các file đã tồn tại, log thông báo bỏ qua tải
+            logger.info("Đủ file, bỏ qua tải: %s/%s", city["name"], snapshot)
+
+        # Kiểm tra mọi file của snapshot (kể cả file có sẵn từ trước)
+        for name in wanted: # vòng lặp qua từng file cần kiểm tra, gọi verify_file để kiểm tra file đã tải về
+            problem = verify_file(dest_dir / name)
+            if problem: # nếu có vấn đề với file, lưu thông báo lỗi vào danh sách failures
+                failures.append(f"{city['name']}/{snapshot}/{name}: {problem}")
+
+
     if failures: # nếu có bất kỳ lỗi nào xảy ra trong quá trình tải dữ liệu, raise RuntimeError với thông báo chi tiết các lỗi
         raise RuntimeError("Tải dữ liệu thất bại:\n" + "\n".join(failures))
     logger.info("Tải dữ liệu hoàn tất, các file đều qua kiểm tra.")
- 

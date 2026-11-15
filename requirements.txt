@@ -9,6 +9,6 @@ geopandas==1.0.1
 pyarrow==18.0.0
 requests==2.32.3
 pyyaml==6.0.2
-google-generativeai==0.8.3
-pydantic==2.9.2
+google-genai==3.0.0
+pydantic==2.12.5
 python-dotenv==1.0.1

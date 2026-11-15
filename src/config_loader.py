@@ -85,10 +85,9 @@ def _validate(config: dict[str, Any], config_path: Path) -> None:
         raise ConfigError("Section [project] phải có 'name' và 'seed'.")
 
     # --- city ---
-    for slot in ("main", "control"):
-        city = config["city"].get(slot)
-        if not isinstance(city, dict) or "name" not in city or "snapshots" not in city:
-            raise ConfigError(f"Section [city.{slot}] phải có 'name' và 'snapshots'.")
+    city = config["city"].get("main")
+    if not isinstance(city, dict) or "name" not in city or "snapshots" not in city:
+        raise ConfigError("Section [city.main] phải có 'name' và 'snapshots'.")
 
     # --- llm ---
     if "model" not in config["llm"]:

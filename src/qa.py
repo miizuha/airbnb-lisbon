@@ -35,14 +35,6 @@ from typing import Any
 
 import pandas as pd
 
-# Lọc theo phân công (SRP) được tách sang module riêng src/filter.py.
-try:
-    from . import filter as filter_mod
-    from .filter import Assignment, filter_frame, norm_id
-except ImportError:  # chạy file đơn lẻ / không phải package
-    import filter as filter_mod  # type: ignore
-    from filter import Assignment, filter_frame, norm_id  # type: ignore
-
 try:  # dùng chung danh sách cột khoá với download.py
     from .download import _KEY_COLUMNS
 except ImportError:  # chạy file đơn lẻ / không phải package
@@ -98,17 +90,6 @@ class QAResult:
             "n_violations": self.n_violations,
             "details": self.details,
         }
-
-
-# ----------------------------------------------------------------------
-# Bí danh tương thích ngược cho các hàm tiện ích đọc ID cũ.
-# ----------------------------------------------------------------------
-Assignment = Assignment              # tái xuất (re-export) từ src/filter.py
-_norm_id = norm_id                   # chuẩn hoá id (dùng nội bộ khi đọc chunk)
-_load_assignment_workbook = filter_mod._load_assignment_workbook
-_load_assignment_csv = filter_mod._load_assignment_csv
-load_assignment = filter_mod.load_assignment
-_filter_assigned = filter_frame      # lọc DataFrame theo bảng + phân công
 
 
 # ----------------------------------------------------------------------
@@ -223,7 +204,6 @@ def check_calendar_unique_listing_date(
     snapshot: str,
     table: str,
     chunk_size: int = _CALENDAR_CHUNK,
-    listing_ids: set[str] | None = None,
 ) -> QAResult:
     """Luật QA: cặp (listing_id, date) trong calendar phải duy nhất.
 
@@ -238,9 +218,6 @@ def check_calendar_unique_listing_date(
         snapshot: Mốc snapshot đang kiểm tra.
         table: Tên bảng.
         chunk_size: Số dòng mỗi lần đọc.
-        listing_ids: Nếu khác None, chỉ kiểm các dòng có ``listing_id`` thuộc
-            tập này (tức phần ĐƯỢC PHÂN CÔNG của nhóm) — bỏ qua hàng triệu dòng
-            của các listing không thuộc nhóm.
 
     Returns:
         QAResult của luật calendar_unique_listing_date.
@@ -258,10 +235,6 @@ def check_calendar_unique_listing_date(
     n_rows = 0
     examples: list[str] = []
     for chunk in pd.read_csv(path, usecols=key_cols, dtype=str, chunksize=chunk_size):
-        if listing_ids is not None:
-            chunk = chunk[chunk["listing_id"].map(_norm_id).isin(listing_ids)]
-            if chunk.empty:
-                continue
         keys = chunk["listing_id"].fillna("") + "|" + chunk["date"].fillna("")
         n_rows += len(keys)
         for k in keys:
@@ -272,29 +245,24 @@ def check_calendar_unique_listing_date(
             else:
                 seen.add(k)
 
-    scope = "" if listing_ids is None else f" (chỉ {len(listing_ids)} listing phân công)"
     return QAResult(
         "calendar_unique_listing_date", table, snapshot, n_dup == 0, n_dup,
-        f"Tổng {n_rows} dòng{scope}, {len(seen)} cặp (listing_id,date) duy nhất, "
+        f"Tổng {n_rows} dòng, {len(seen)} cặp (listing_id,date) duy nhất, "
         f"trùng={n_dup} (vd: {examples})",
     )
 
 
 # ----------------------------------------------------------------------
-# Đọc dữ liệu phục vụ QA (TOÀN BỘ dữ liệu gốc, không lọc theo phân công)
+# Đọc dữ liệu phục vụ QA từ toàn bộ dữ liệu raw
 # ----------------------------------------------------------------------
-def _load(
-    path: Path, table: str, assign: Assignment | None = None
-) -> tuple[pd.DataFrame | None, list[str], int]:
+def _load(path: Path, table: str) -> tuple[pd.DataFrame | None, list[str], int]:
     """Đọc header và dữ liệu cần thiết để QA trên TOÀN BỘ dữ liệu gốc.
 
-    QA kiểm toàn bộ dữ liệu của thành phố. Tham số ``assign`` giữ để tương thích
-    với lời gọi cũ nhưng ở đây luôn bỏ qua (không dùng).
+    QA kiểm toàn bộ dữ liệu của thành phố.
 
     Args:
         path: Đường dẫn file bảng.
         table: Tên bảng.
-        assign: Để tương thích; không được dùng để lọc (QA chạy toàn bộ).
 
     Returns:
         (df, header, n_rows). Với calendar (rất nặng) df là None; số dòng được
@@ -324,14 +292,9 @@ def _load(
 # Điều phối
 # ----------------------------------------------------------------------
 def _input_path(
-    name: str, snapshot: str, table: str, raw_dir: Path, processed_dir: Path
+    name: str, snapshot: str, table: str, raw_dir: Path
 ) -> Path:
-    """Chọn nguồn đọc cho một bảng: luôn đọc dữ liệu GỐC đầy đủ trong ``raw/``.
-
-    QA chạy trên TOÀN BỘ dữ liệu gốc (không phải bản đã lọc theo phân công —
-    bản lọc đó chỉ phục vụ bước LLM). Tham số ``processed_dir`` giữ để tương
-    thích nhưng không dùng trong kiến trúc này.
-    """
+    """Chọn đường dẫn tới bảng trong dữ liệu raw đầy đủ."""
     return raw_dir / name / snapshot / table
 
 
@@ -340,8 +303,7 @@ def run(config: dict[str, Any]) -> None:
 
     Trình tự:
         1. Với mỗi snapshot/bảng của main + control city: đọc TOÀN BỘ dữ liệu
-           gốc trong ``data/raw`` (KHÔNG lọc theo phân công — ``filter`` chỉ
-           dành cho LLM) rồi chạy các luật QA.
+           gốc trong ``data/raw`` rồi chạy các luật QA.
         2. Ghi tổng hợp mọi QAResult ra ``reports/qa_report.csv``.
 
     Args:
@@ -353,61 +315,54 @@ def run(config: dict[str, Any]) -> None:
     price_factor = qa_cfg.get("price_factor", 10.0)
 
     raw_dir = Path(config["paths"]["raw_dir"])
-    processed_dir = Path(config["paths"].get("processed_dir", "data/processed"))
     out_path = Path(config["paths"]["reports_dir"]) / "qa_report.csv"
 
     results: list[QAResult] = []
 
-    for role in ("main", "control"):
-        city = config["city"][role]
-        name = city["name"]
-        tables = city.get("tables", config["download"]["tables"])
-        prev_rows: dict[str, int] = {}  # table -> số dòng snapshot trước
+    city = config["city"]["main"]
+    name = city["name"]
+    tables = city.get("tables", config["download"]["tables"])
+    prev_rows: dict[str, int] = {}  # table -> số dòng snapshot trước
 
-        for snapshot in sorted(city["snapshots"]):  # chuỗi ISO nên sort = theo thời gian
-            for table in tables:
-                path = _input_path(name, snapshot, table, raw_dir, processed_dir)
-                rs: list[QAResult] = []
-                # QA chạy TOÀN BỘ dữ liệu của cả main lẫn control city;
-                # không lọc theo phân công (filter chỉ dành cho bước LLM).
-                tbl_assign = None
-
-                try:
-                    df, header, n_rows = _load(path, table, tbl_assign)
-                except Exception as exc:  # file thiếu/hỏng -> ghi lại, không sập pipeline
-                    logger.warning("Không đọc được %s: %s", path, exc)
-                    rs.append(QAResult("file_readable", table, snapshot, False, 1, str(exc)))
-                    results += [dataclasses.replace(r, city=name) for r in rs]
-                    continue
-
-                # --- BỘ QUY TẮC QA (trên TOÀN BỘ dữ liệu gốc) ---
-                if "missing_columns" in rules:
-                    rs.append(check_missing_columns(
-                        header, _KEY_COLUMNS.get(table, set()), snapshot, table))
-                if "row_count" in rules:
-                    rs.append(check_row_count(
-                        n_rows, snapshot, table, prev_rows.get(table), drop_thr))
-                prev_rows[table] = n_rows
-
-                if df is not None and table.startswith("listings"):
-                    if "id_uniqueness" in rules and "id" in df:
-                        rs.append(check_id_uniqueness(df["id"], snapshot, table))
-                    if "price_range" in rules and "price" in df:
-                        rs.append(check_price_range(df["price"], snapshot, table, price_factor))
-                elif df is not None and table.startswith("reviews"):
-                    if "id_uniqueness" in rules and "id" in df:
-                        rs.append(check_id_uniqueness(df["id"], snapshot, table))
-                    if "duplicate_reviews" in rules and "id" in df:
-                        rs.append(check_duplicate_reviews(df, snapshot, table))
-                elif table.startswith("calendar"):
-                    # calendar đọc theo chunk (df=None) -> kiểm riêng, không nạp cả bảng vào RAM.
-                    # QA chạy trên TOÀN BỘ dữ liệu nên không lọc theo listing phân công.
-                    if "calendar_unique_listing_date" in rules:
-                        rs.append(check_calendar_unique_listing_date(
-                            path, snapshot, table, listing_ids=None))
-
+    for snapshot in sorted(city["snapshots"]):  # chuỗi ISO nên sort = theo thời gian
+        for table in tables:
+            path = _input_path(name, snapshot, table, raw_dir)
+            rs: list[QAResult] = []
+            try:
+                df, header, n_rows = _load(path, table)
+            except Exception as exc:  # file thiếu/hỏng -> ghi lại, không sập pipeline
+                logger.warning("Không đọc được %s: %s", path, exc)
+                rs.append(QAResult("file_readable", table, snapshot, False, 1, str(exc)))
                 results += [dataclasses.replace(r, city=name) for r in rs]
-                logger.info("QA %s/%s/%s: %d luật", name, snapshot, table, len(rs))
+                continue
+
+            # --- BỘ QUY TẮC QA (trên TOÀN BỘ dữ liệu gốc) ---
+            if "missing_columns" in rules:
+                rs.append(check_missing_columns(
+                    header, _KEY_COLUMNS.get(table, set()), snapshot, table))
+            if "row_count" in rules:
+                rs.append(check_row_count(
+                    n_rows, snapshot, table, prev_rows.get(table), drop_thr))
+            prev_rows[table] = n_rows
+
+            if df is not None and table.startswith("listings"):
+                if "id_uniqueness" in rules and "id" in df:
+                    rs.append(check_id_uniqueness(df["id"], snapshot, table))
+                if "price_range" in rules and "price" in df:
+                    rs.append(check_price_range(df["price"], snapshot, table, price_factor))
+            elif df is not None and table.startswith("reviews"):
+                if "id_uniqueness" in rules and "id" in df:
+                    rs.append(check_id_uniqueness(df["id"], snapshot, table))
+                if "duplicate_reviews" in rules and "id" in df:
+                    rs.append(check_duplicate_reviews(df, snapshot, table))
+            elif table.startswith("calendar"):
+                # calendar đọc theo chunk (df=None) -> kiểm riêng, không nạp cả bảng vào RAM.
+                if "calendar_unique_listing_date" in rules:
+                    rs.append(check_calendar_unique_listing_date(
+                        path, snapshot, table))
+
+            results += [dataclasses.replace(r, city=name) for r in rs]
+            logger.info("QA %s/%s/%s: %d luật", name, snapshot, table, len(rs))
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     pd.DataFrame([r.to_row() for r in results]).to_csv(

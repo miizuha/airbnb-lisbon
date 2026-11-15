@@ -27,14 +27,6 @@ city:
     snapshots: ["2026-06-23", "2026-03-26", "2025-12-25", "2025-09-21"] # Đã sửa Snapshot theo đúng định dạng YYYY-MM-DD
     base_url: "https://data.insideairbnb.com/portugal/lisbon/lisbon"
 
-  # Thành phố đối chứng — CHỈ tính KPI tổng hợp để so sánh
-  control:
-    name: "porto"
-    country: "portugal"
-    snapshots: ["2026-06-23", "2026-03-26", "2025-12-25", "2025-09-21"] # Đã sửa Snapshot theo đúng định dạng YYYY-MM-DD
-    base_url: "https://data.insideairbnb.com/portugal/norte/porto"
-    tables: ["listings.csv.gz", "calendar.csv.gz"]
-
 download:
   # Các bảng cần tải cho MỖI snapshot của thành phố chính
   tables:
@@ -80,9 +72,9 @@ kpi:
 
 llm:
   # TODO: Điền model Gemini nhóm đăng ký dùng (ví dụ gemini-2.0-flash)
-  model: "gemini-3.5-flash"
+  model: "gemini-3.5-flash-lite"
   # Số review gửi LLM mỗi lần gọi (batch) — TODO: tinh chỉnh để tiết kiệm chi phí
-  batch_size: 10
+  batch_size: 50
   # Số review lấy mẫu để chạy LLM (chạy thử nhỏ trước khi chạy lớn)
   max_reviews: 1000
   # Đường dẫn cache để chạy lại không tốn phí
@@ -91,6 +83,8 @@ llm:
   max_cost_usd: 5.0
   # Đường dẫn tới 1000 data của LLM: 
   LLM_data: "data/assignments/reviews_C07_G13_LLM_2500.csv"
+  price_input_usd_per_1m_tokens: 0.30
+  price_output_usd_per_1m_tokens: 2.50
 
 baseline:
   # Baseline KHÔNG dùng LLM (regex + từ điển sentiment)

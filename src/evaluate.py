@@ -121,13 +121,20 @@ def run(config: dict[str, Any]) -> Any:
     if not baseline_file.exists():
         baseline_file = processed_dir / "baseline_results.parquet"
 
-    # Stage 2: Đọc nhãn tay, kết quả LLM và kết quả baseline.
+    # Stage 2: Đọc nhãn tay và các kết quả hiện có.
     hand = pd.read_csv(hand_file, dtype={"review_id": "string"})
-    llm = pd.read_parquet(llm_file)
-    baseline = pd.read_parquet(baseline_file)
+    predictions: dict[str, pd.DataFrame] = {}
+    if llm_file.is_file():
+        predictions["llm"] = pd.read_parquet(llm_file)
+    else:
+        logger.warning("Bỏ qua đánh giá LLM vì thiếu kết quả: %s", llm_file)
+    if baseline_file.is_file():
+        predictions["baseline"] = pd.read_parquet(baseline_file)
+    else:
+        logger.warning("Bỏ qua đánh giá baseline vì thiếu kết quả: %s", baseline_file)
 
     # Stage 3: Chuẩn hóa tên cột và review_id để có thể ghép dữ liệu.
-    for frame in (hand, llm, baseline):
+    for frame in (hand, *predictions.values()):
         frame.columns = [str(column).replace("\ufeff", "").strip().lower()
                          for column in frame.columns]
         frame["review_id"] = frame["review_id"].astype("string").str.strip()
@@ -140,16 +147,20 @@ def run(config: dict[str, Any]) -> Any:
 
     # Stage 4: Đưa các bảng về cùng schema và chuẩn hóa nhãn.
     hand = hand.rename(columns={"label": "truth"})[["review_id", "truth"]]
-    llm = llm.rename(columns={"sentiment": "prediction"})[
-        ["review_id", "prediction"]
-    ]
-    baseline = baseline[["review_id", "predicted_label"]].rename(
-        columns={"predicted_label": "prediction"}
-    )
+    if "llm" in predictions:
+        predictions["llm"] = predictions["llm"].rename(
+            columns={"sentiment": "prediction"}
+        )[["review_id", "prediction"]]
+    if "baseline" in predictions:
+        predictions["baseline"] = predictions["baseline"][[
+            "review_id", "predicted_label"
+        ]].rename(columns={"predicted_label": "prediction"})
 
-    for frame, column in (
-        (hand, "truth"), (llm, "prediction"), (baseline, "prediction")
-    ):
+    frames_to_normalize = [(hand, "truth")]
+    frames_to_normalize.extend(
+        (frame, "prediction") for frame in predictions.values()
+    )
+    for frame, column in frames_to_normalize:
         frame[column] = (
             frame[column].astype("string").str.strip().str.lower().map(labels)
         )
@@ -164,15 +175,22 @@ def run(config: dict[str, Any]) -> Any:
     results: dict[str, dict[str, float]] = {}
     rows: list[dict[str, Any]] = []
 
-    for method, predictions in (("llm", llm), ("baseline", baseline)):
-        merged = hand.merge(predictions, on="review_id", how="inner")
+    for method, prediction_frame in predictions.items():
+        merged = hand.merge(prediction_frame, on="review_id", how="inner")
         if merged.empty:
-            raise ValueError(f"Không có review_id giao nhau cho phương pháp {method}.")
+            logger.warning(
+                "Bỏ qua đánh giá %s vì không có review_id giao nhau.", method
+            )
+            continue
         metrics = compute_metrics(
             merged["truth"].tolist(), merged["prediction"].tolist()
         )
         results[method] = {name: metrics[name] for name in metrics_to_save}
         rows.append({"method": method, **results[method]})
+
+    if not rows:
+        logger.warning("Không có kết quả nào để ghi báo cáo đánh giá.")
+        return {"report_file": None}
 
     # Stage 6: Ghi kết quả đánh giá ra file CSV.
     reports_dir.mkdir(parents=True, exist_ok=True)
