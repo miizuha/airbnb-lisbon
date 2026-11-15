@@ -21,6 +21,11 @@
 | 5 |           | —                  | `src/baseline.py`: rà soát, chỉnh lại threshold cho hợp lý và đổi so sánh "=" thành sai số tuyệt đối khi gán nhãn `neutral` | Nhóm C07                    | 2026-11-09 |
 | 6 | Codex | GPT-6 | Khôi phục 63 review ID theo nội dung; thống nhất pos/mixed/neg; chạy lại baseline/evaluate, bổ sung kiểm tra và giải thích phạm vi đánh giá LLM | Người dùng trong phiên Codex | 2026-11-15 |
 | 7 | Codex | GPT-6 | Theo yêu cầu tăng max_reviews lên 2.500; kiểm tra đủ 100 ID gán tay trong tập đầu vào LLM và cập nhật giải thích phạm vi | Người dùng trong phiên Codex | 2026-11-15 |
+| 8 | Claude (Anthropic) | Claude Sonnet 5.5 Medium | `lisbon.yaml`: đổi cấu hình template Bangkok sang Lisbon/Porto, sửa snapshot về định dạng YYYY-MM-DD | Kiến Anh | 2026-10-04 |
+| 9 | Claude (Anthropic) | Claude Sonnet 5.5 Medium | `config_loader.py`: import `re`/`datetime`, các trường bắt buộc của `paths`, hàm `_get`, `_check_tables`, `_check_city`, sửa `_validate` (project, city, paths, control city, download/llm/evaluate) | Kiến Anh | 2026-10-04 |
+| 10 | Claude (Anthropic) | Claude Sonnet 5.5 Medium | `download.py`: `_KEY_COLUMNS`, sửa `working_url`, `build_urls`, `download_file`, thêm `_has`, `verify_file`, viết `run` | Kiến Anh | 2026-10-04 |
+| 11 | Claude (Anthropic) | Claude Sonnet 5.5 Medium | `kpi.py`: phát hiện và sửa lỗi `parse_price` (giá Euro) và `kpi_occupancy_rate` (dòng trùng, cột bool) | Kiến Anh | 2026-10-30 → 2026-11-07 |
+| 12 | Claude (Anthropic) | Claude Sonnet 5.5 Medium / Claude Opus 5.5 | `kpi.py`: viết `kpi_listing_growth`, `kpi_review_activity`, `kpi_avg_price`, `kpi_room_type_proportion`, `kpi_minimum_nights_avg`, `run` | Kiến Anh | 2026-11-01 → 2026-11-07 |
 
 <!-- TODO (cả nhóm): Điền đầy đủ bảng trên trong suốt quá trình làm dự án.
      Mỗi lần dùng AI cho việc gì đó quan trọng (viết code, giải thích, gỡ lỗi,
@@ -97,7 +102,32 @@
 - **Dùng cho:** `src/baseline.py`
 - **Kết quả & điều chỉnh:** AI sửa logic gán `neutral` thành `abs(compound) < threshold` (dòng 89) và chỉnh threshold mặc định. Nhóm chạy baseline và đối chiếu thủ công một vài review để kiểm chứng trước khi dùng kết quả.
 
-<!-- TODO: Thêm các prompt 6–10 nếu cần (tối đa ghi lại ~10 prompt quan trọng nhất). -->
+### Prompt 6— "Sửa config_loader"
+
+- **Người dùng:** Kiến Anh
+- **Prompt gốc:**
+
+  ```
+  hướng dẫn chi tiết cách sửa trong file config_loader
+  kiểm tra lại file config_loader này xem phải sửa những chỗ nào
+  ```
+
+- **Dùng cho:** `src/config_loader.py`
+- **Kết quả & điều chỉnh:** AI đưa bản đã sửa, có `_get`, `_check_tables`, `_check_city` và `_validate` kiểm tra đủ các section. Tôi chạy thử với `lisbon.yaml` đúng, rồi sửa tạm yaml cho sai từng chỗ để xem thông báo lỗi.
+
+
+### Prompt 7— "Hoàn thành kpi.py"
+
+- **Người dùng:** Kiến Anh
+- **Prompt gốc:**
+
+  ```
+  nêu những hàm cần phải sửa và khu vực cần phải sửa. giải thích một cách chi tiết cho từng phần.
+  ```
+
+- **Dùng cho:** `src/kpi.py`
+- **Kết quả & điều chỉnh:** AI chỉ ra lỗi của `parse_price` và `kpi_occupancy_rate`, rồi viết hàm `run`. Bản đầu quá phức tạp (xem mục 3, Lỗi 6).
+
 
 ---
 
@@ -148,6 +178,23 @@
 - **Nhóm phát hiện bằng cách nào:** Kiểm tra số dòng + cột của file: đáng lẽ 1.000 dòng với cột `Mẫu LLM/Nhãn tay`, giờ thấy 1.500 dòng cột `cohort`; so sánh với lịch sử git (`git show`).
 - **Cách sửa:** Khôi phục 1.000 ID chính thức từ `reviews_C07_G13.csv` (cột `Mẫu LLM`), dựng lại nội dung từ raw và ghi đè file về đúng mẫu chính thức.
 
+### Lỗi 6 — `run` của kpi.py đọc sai nguồn dữ liệu
+
+- **Người dùng / module:** Kiến Anh / `kpi.py`
+- **Việc nhờ AI:** viết hàm `run`.
+- **AI trả về sai như thế nào:** bản đầu cho `run` đọc các file `clean_*` sinh ra từ `qa.py`. Theo kiến trúc của nhóm (OVERVIEW.md), KPI phải đọc toàn bộ dữ liệu gốc trong `data/raw`, vì QA chỉ gắn cờ chứ không xoá dòng.
+- **Nhóm phát hiện bằng cách nào:** đọc lại OVERVIEW.md và bản `kpi.py` mới nhất trên GitHub.
+- **Cách sửa:** viết lại `run` để đọc `data/raw/<city>/<snapshot>/*.csv.gz`.- 
+
+### Lỗi 7 — Code kpi.py quá phức tạp
+
+- **Người dùng / module:** Kiến Anh / `kpi.py`
+- **Việc nhờ AI:** viết hàm run
+- **AI trả về sai như thế nào:** chạy đúng nhưng `run` dài khoảng 116 dòng, có nhiều hàm phụ và tham số không cần thiết, nên khó đọc và khó giải thích khi vấn đáp.
+- **Nhóm phát hiện bằng cách nào:** tự đọc lại code.
+- **Cách sửa:** yêu cầu AI chỉ sửa chỗ cần thiết và hạn chế hàm mới. Bản cuối của `run` đọc tuần tự từ trên xuống.
+
+---
 <!-- TODO: Tiếp tục thêm các lỗi khác khi gặp phải. Nếu nhóm chưa gặp lỗi nào
      thì ghi rõ "chưa gặp" — KHÔNG được bịa lỗi giả. -->
 
