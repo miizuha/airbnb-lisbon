@@ -3,7 +3,7 @@
 Đầu vào:
     - Hand labels (data/samples/hand_labels.csv, ≥100 nhãn do thành viên gán tay).
     - Kết quả LLM (data/processed/llm_results.parquet).
-    - Kết quả baseline (data/processed/baseline_results.parquet).
+    - Kết quả baseline (reports/baseline_results.parquet).
 
 Đầu ra:
     - Bảng các chỉ số (accuracy, precision, recall, f1 — theo config
@@ -20,18 +20,20 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from src.sentiment import LABEL_ALIASES, LABELS
+
 logger = logging.getLogger(__name__)
 
 # Fix lỗi chia cho 0
 def _safe_div(a: float, b: float) -> float:
     return a / b if b else 0.0
 
-def compute_metrics(y_true: list[str], y_pred: list[str]) -> dict[str, float]:
+def compute_metrics(y_true: list[str], y_pred: list[str | None]) -> dict[str, float]:
     """Tính accuracy, precision, recall, f1 (macro) cho bài toán 3 lớp.
 
     Args:
-        y_true: Danh sách nhãn thật (pos/neg/neutral).
-        y_pred: Danh sách nhãn dự đoán.
+        y_true: Danh sách nhãn thật (pos/mixed/neg).
+        y_pred: Danh sách nhãn dự đoán; None là abstain, vẫn tính là sai.
 
     Returns:
         Dict {"accuracy": ..., "precision": ..., "recall": ..., "f1": ...}.
@@ -41,17 +43,19 @@ def compute_metrics(y_true: list[str], y_pred: list[str]) -> dict[str, float]:
     """
     if len(y_true) != len(y_pred):
         raise ValueError("y_true và y_pred phải cùng độ dài.")
-    labels = ["pos", "neg", "neutral"]
+    labels = LABELS
 
     # Chuẩn hóa, kiểm tra nhãn lạ và xây dựng confusion matrix
     y_true = [str(x).strip().lower() for x in y_true]
-    y_pred = [str(x).strip().lower() for x in y_pred]
-    unknown = (set(y_true) | set(y_pred)) - set(labels)
+    y_pred = [str(x).strip().lower() if x is not None else None for x in y_pred]
+    unknown = (set(y_true) | (set(y_pred) - {None})) - set(LABEL_ALIASES)
     if unknown:
         raise ValueError(
             f"Nhãn không hợp lệ: {sorted(unknown)}. Chỉ chấp nhận: {labels}."
         )
-    matrix = {t: {p: 0 for p in labels} for t in labels}
+    y_true = [LABEL_ALIASES[x] for x in y_true]
+    y_pred = [LABEL_ALIASES[x] if x is not None else None for x in y_pred]
+    matrix = {t: {p: 0 for p in (*labels, None)} for t in labels}
     for t, p in zip(y_true, y_pred):
         matrix[t][p] += 1
 
@@ -76,7 +80,6 @@ def compute_metrics(y_true: list[str], y_pred: list[str]) -> dict[str, float]:
         "recall": sum(recalls) / len(labels),
         "f1": sum(f1s) / len(labels),
     }
-    #raise NotImplementedError("TODO: compute_metrics() chưa được triển khai.")        
 
 
 def run(config: dict[str, Any]) -> Any:
@@ -125,7 +128,21 @@ def run(config: dict[str, Any]) -> Any:
     hand = pd.read_csv(hand_file, dtype={"review_id": "string"})
     predictions: dict[str, pd.DataFrame] = {}
     if llm_file.is_file():
-        predictions["llm"] = pd.read_parquet(llm_file)
+        # Không chấm kết quả từ model/prompt cũ như kết quả cấu hình hiện tại.
+        from src.llm import DEFAULT_MODEL, PROMPT_VERSION
+
+        cached = pd.read_parquet(llm_file)
+        if {"model", "prompt_version"}.issubset(cached.columns):
+            compatible = cached[
+                cached["model"].eq(llm_config.get("model", DEFAULT_MODEL))
+                & cached["prompt_version"].eq(PROMPT_VERSION)
+            ].copy()
+            if not compatible.empty:
+                predictions["llm"] = compatible
+            if len(compatible) != len(cached):
+                logger.warning("Bỏ qua %d kết quả LLM khác model/prompt hiện tại.", len(cached) - len(compatible))
+        else:
+            logger.warning("Bỏ qua cache LLM thiếu model/prompt_version.")
     else:
         logger.warning("Bỏ qua đánh giá LLM vì thiếu kết quả: %s", llm_file)
     if baseline_file.is_file():
@@ -138,12 +155,10 @@ def run(config: dict[str, Any]) -> Any:
         frame.columns = [str(column).replace("\ufeff", "").strip().lower()
                          for column in frame.columns]
         frame["review_id"] = frame["review_id"].astype("string").str.strip()
-
-    labels = {
-        "positive": "pos", "pos": "pos",
-        "negative": "neg", "neg": "neg",
-        "mixed": "neutral", "neutral": "neutral",
-    }
+        if not frame["review_id"].str.fullmatch(r"[0-9]+").fillna(False).all():
+            raise ValueError("review_id phải là chuỗi chữ số nguyên vẹn; hãy khôi phục ID bị làm tròn trước khi đánh giá.")
+        if frame["review_id"].duplicated().any():
+            raise ValueError("review_id bị trùng; cần xử lý trước khi đánh giá.")
 
     # Stage 4: Đưa các bảng về cùng schema và chuẩn hóa nhãn.
     hand = hand.rename(columns={"label": "truth"})[["review_id", "truth"]]
@@ -161,11 +176,16 @@ def run(config: dict[str, Any]) -> Any:
         (frame, "prediction") for frame in predictions.values()
     )
     for frame, column in frames_to_normalize:
-        frame[column] = (
-            frame[column].astype("string").str.strip().str.lower().map(labels)
-        )
-        frame.dropna(subset=["review_id", column], inplace=True)
-        frame.drop_duplicates("review_id", keep="last", inplace=True)
+        values = frame[column].astype("string").str.strip().str.lower()
+        unknown = set(values.dropna()) - set(LABEL_ALIASES)
+        if unknown:
+            raise ValueError(
+                f"Nhãn không hợp lệ: {sorted(unknown)}. Chỉ chấp nhận {LABELS}; "
+                "neutral không đồng nghĩa mixed. Hãy chạy lại baseline cũ."
+            )
+        if column == "truth" and values.isna().any():
+            raise ValueError("Nhãn gán tay không được để trống.")
+        frame[column] = values.map(LABEL_ALIASES)
 
     # Stage 5: Ghép dự đoán với hand labels và tính các chỉ số.
     metrics_to_save = evaluate_config.get(
@@ -183,10 +203,19 @@ def run(config: dict[str, Any]) -> Any:
             )
             continue
         metrics = compute_metrics(
-            merged["truth"].tolist(), merged["prediction"].tolist()
+            merged["truth"].tolist(),
+            [None if pd.isna(value) else value for value in merged["prediction"]],
         )
+        n_abstained = int(merged["prediction"].isna().sum())
         results[method] = {name: metrics[name] for name in metrics_to_save}
-        rows.append({"method": method, **results[method]})
+        rows.append({
+            "method": method, "n_hand_labels": len(hand),
+            "n_evaluated": len(merged), "n_predicted": len(merged) - n_abstained,
+            "n_abstained": n_abstained,
+            "coverage": _safe_div(len(merged) - n_abstained, len(hand)),
+            **results[method],
+        })
+        logger.info("%s: ghép %d/%d nhãn tay, abstain %d.", method, len(merged), len(hand), n_abstained)
 
     if not rows:
         logger.warning("Không có kết quả nào để ghi báo cáo đánh giá.")
@@ -195,7 +224,10 @@ def run(config: dict[str, Any]) -> Any:
     # Stage 6: Ghi kết quả đánh giá ra file CSV.
     reports_dir.mkdir(parents=True, exist_ok=True)
     report_file = reports_dir / "evaluation_report.csv"
-    pd.DataFrame(rows, columns=["method", *metrics_to_save]).to_csv(
+    pd.DataFrame(rows, columns=[
+        "method", "n_hand_labels", "n_evaluated", "n_predicted", "n_abstained",
+        "coverage", *metrics_to_save,
+    ]).to_csv(
         report_file, index=False, encoding="utf-8-sig"
     )
 

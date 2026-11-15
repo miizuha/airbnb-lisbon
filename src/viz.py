@@ -11,6 +11,8 @@ import geopandas as gpd
 import seaborn as sns
 import matplotlib
 
+from src.sentiment import LABEL_ALIASES, LABELS
+
 # Chạy không cần màn hình (server/CI) trước khi import pyplot
 matplotlib.use("Agg")
 
@@ -114,8 +116,8 @@ def plot_llm_results(config: dict[str, Any]) -> None:
         return
     df = df.drop_duplicates("review_id", keep="last")
     output_dir = Path(config["paths"]["figures_dir"])
-    counts = df["sentiment"].value_counts().reindex(
-        ["positive", "mixed", "negative"], fill_value=0
+    counts = df["sentiment"].map(LABEL_ALIASES).value_counts().reindex(
+        LABELS, fill_value=0
     )
     fig, ax = plt.subplots(figsize=(7, 5))
     counts.plot.bar(ax=ax, color=["#55a868", "#e5ae38", "#c44e52"], rot=0)

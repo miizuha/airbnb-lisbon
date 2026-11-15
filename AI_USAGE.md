@@ -19,6 +19,8 @@
 | 3 |           | —                  | `src/kpi.py`: đánh dấu `booked = True` khi `available` là `'f'` **hoặc** `False`                                                        | Nhóm C07                    | 2026-11-09 |
 | 4 |           | —                  | `configs/lisbon.yaml`: chỉnh đường dẫn, thông số sao cho đúng thư mục/snapshot của nhóm                                         | Nhóm C07                    | 2026-11-09 |
 | 5 |           | —                  | `src/baseline.py`: rà soát, chỉnh lại threshold cho hợp lý và đổi so sánh "=" thành sai số tuyệt đối khi gán nhãn `neutral` | Nhóm C07                    | 2026-11-09 |
+| 6 | Codex | GPT-6 | Khôi phục 63 review ID theo nội dung; thống nhất pos/mixed/neg; chạy lại baseline/evaluate, bổ sung kiểm tra và giải thích phạm vi đánh giá LLM | Người dùng trong phiên Codex | 2026-11-15 |
+| 7 | Codex | GPT-6 | Theo yêu cầu tăng max_reviews lên 2.500; kiểm tra đủ 100 ID gán tay trong tập đầu vào LLM và cập nhật giải thích phạm vi | Người dùng trong phiên Codex | 2026-11-15 |
 
 <!-- TODO (cả nhóm): Điền đầy đủ bảng trên trong suốt quá trình làm dự án.
      Mỗi lần dùng AI cho việc gì đó quan trọng (viết code, giải thích, gỡ lỗi,
@@ -167,7 +169,30 @@
 
 ---
 
+### Bổ sung sử dụng AI ngày 2026-11-15
+
+- **Yêu cầu của người dùng:** "bây giờ trước hết hãy sửa ID, thứ 2 là thống nhất
+  lại nhãn. Ngoài ra hãy làm rõ lại vấn đề thứ 2" (vấn đề lấy mẫu và đánh giá LLM).
+- **Thực hiện:** Codex khôi phục ID bằng nội dung khớp chính xác và duy nhất,
+  giữ nguyên 100 nhãn và nội dung gán tay; đưa nhãn chung vào `src/sentiment.py`;
+  bổ sung quy tắc mixed cho baseline và abstain khi không đủ tín hiệu; cập nhật
+  schema/prompt LLM, kiểm tra nhãn/ID và số review được chấm trong evaluator;
+  bổ sung nltk vào requirements theo phiên bản đang cài trong môi trường.
+- **Kiểm chứng do Codex thực hiện:** so CSV trước/sau với bản HEAD, đúng 63 ID
+  thay đổi, giữ nguyên nhãn/nội dung/thứ tự; kiểm tra 100 ID duy nhất, khớp nguồn;
+  chạy 8 kiểm thử bằng unittest và chạy lại baseline trên 2.500 review, evaluate
+  trên đủ 100 nhãn tay. Không gọi API LLM và không thay cách lấy mẫu hiện tại.
+- **Giới hạn:** mixed của baseline là heuristic VADER, cần nhóm xem lại các lỗi
+  thực tế; 100 nhãn tay chỉ có 1 nhãn neg. Cache LLM cũ không khớp model/prompt
+  hiện tại nên không được dùng để kết luận chất lượng LLM. Chi tiết và số liệu
+  trong `reports/evaluation_notes.md`.
+
 ## 5. Cam kết
+
+Yêu cầu tiếp theo ngày 2026-11-15: "vậy hãy để max review là 2500 đi, để đảm bảo
+review đủ". Codex đã đổi `llm.max_reviews` từ 1.000 lên 2.500 và kiểm tra bước
+làm sạch/chọn mẫu: giữ đủ 2.500 ID duy nhất, trong đó có 100/100 ID gán tay.
+Không gọi Gemini API trong lần chỉnh cấu hình này.
 
 Chúng tôi cam kết nội dung file này là **trung thực và đầy đủ**. Chúng tôi hiểu rằng
 khai báo sai việc sử dụng AI có thể bị xem là vi phạm quy định học thuật của trường.

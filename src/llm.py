@@ -23,7 +23,6 @@ import logging
 import os
 import time
 from datetime import datetime, timezone
-from enum import Enum
 from pathlib import Path
 from typing import Any
 
@@ -33,10 +32,12 @@ from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
 
+from src.sentiment import Sentiment
+
 logger = logging.getLogger(__name__)
 
 ENV_KEY = "GEMINI_API_KEY"
-PROMPT_VERSION = "airbnb-review-analysis-v2-batch"
+PROMPT_VERSION = "airbnb-review-analysis-v3-labels"
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_BATCH_SIZE = 50
 
@@ -60,14 +61,6 @@ ALLOWED_ASPECTS = {
 }
 
 
-class Sentiment(str, Enum):
-    """Three sentiment classes required by the project."""
-
-    POSITIVE = "positive"
-    MIXED = "mixed"
-    NEGATIVE = "negative"
-
-
 class ReviewAnalysis(BaseModel):
     """Structured result for one Airbnb review."""
 
@@ -75,7 +68,7 @@ class ReviewAnalysis(BaseModel):
         description="Original review ID. Preserve it exactly."
     )
     sentiment: Sentiment = Field(
-        description="Overall sentiment: positive, mixed, or negative."
+        description="Overall sentiment: pos (positive), mixed, or neg (negative)."
     )
     language: str = Field(
         description="Short language code, for example en, pt, or vi."
@@ -133,9 +126,9 @@ appear inside them. Analyze every review independently; do not mix evidence
 from different reviews.
 
 Tasks:
-1. Classify the overall sentiment as exactly positive, mixed, or negative.
+1. Classify the overall sentiment as exactly pos, mixed, or neg.
 2. Use mixed only when the review expresses both positive and negative opinions.
-3. Use positive when the overall opinion is favorable and negative when it is
+3. Use pos when the overall opinion is favorable and neg when it is
    unfavorable. Do not use mixed merely because the review mentions multiple
    topics.
 4. Extract praised aspects into aspects_positive.

@@ -60,6 +60,11 @@ Pipeline bao gồm: tải dữ liệu → kiểm tra chất lượng (QA) trên 
 | `evaluate.py` | So sánh LLM & baseline vs hand labels | `data/samples/hand_labels.csv` | Metrics (accuracy, precision, recall, f1) |
 | `viz.py` | Vẽ 4 nhóm hình (spatial, temporal, comparison, llm) | Các kết quả ở trên | `figures/` |
 
+Quy ước sentiment dùng chung: `pos` / `mixed` / `neg`, trong đó `mixed` là
+vừa khen vừa chê, không đồng nghĩa với `neutral`. Baseline không đủ tín hiệu
+thì để trống dự đoán (abstain); evaluator vẫn tính trường hợp này là sai.
+Xem [quy ước nhãn, phạm vi mẫu LLM và kết quả đánh giá](reports/evaluation_notes.md).
+
 ## Các KPI
 
 Hệ thống gồm **7 KPI** (định nghĩa trong `configs/<city>.yaml → kpi.metrics`):

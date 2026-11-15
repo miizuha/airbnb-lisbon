@@ -75,13 +75,13 @@ llm:
   model: "gemini-3.5-flash-lite"
   # Số review gửi LLM mỗi lần gọi (batch) — TODO: tinh chỉnh để tiết kiệm chi phí
   batch_size: 50
-  # Số review lấy mẫu để chạy LLM (chạy thử nhỏ trước khi chạy lớn)
-  max_reviews: 1000
+  # Chạy toàn bộ 2.500 review, bao gồm đủ 100 review đã gán nhãn tay
+  max_reviews: 2500
   # Đường dẫn cache để chạy lại không tốn phí
   cache_file: "data/processed/llm_results.parquet"
   # TODO: Ghi lại ngân sách/giới hạn chi phí của nhóm
   max_cost_usd: 5.0
-  # Đường dẫn tới 1000 data của LLM: 
+  # File đầu vào 2.500 review của LLM:
   LLM_data: "data/assignments/reviews_C07_G13_LLM_2500.csv"
   price_input_usd_per_1m_tokens: 0.30
   price_output_usd_per_1m_tokens: 2.50
