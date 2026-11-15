@@ -7,11 +7,11 @@ Thông tin nhóm
 
 | **Slot** | **Họ tên** | **MSSV** | **GitHub / liên hệ** |
 | -------- | ---------- | -------- | -------------------- |
-| Member 1 | Nguyễn Lê Ngọc Bách     | _TODO_   | _TODO_               |
-| Member 2 | Nguyễn Hoàng Long    | _TODO_   | _TODO_               |
-| Member 3 | Nguyễn Trương Kiến Anh     | _TODO_   | _TODO_               |
-| Member 4 | Đinh Sỹ Đức    | _TODO_   | _TODO_               |
-| Member 5 | Nguyễn Bảo Anh    | _TODO_   | _TODO_               |
+| Member 1 | Nguyễn Lê Ngọc Bách     | 25024080    | https://github.com/Ngocbach07               |
+| Member 2 | Nguyễn Hoàng Long    | 25024130   | https://github.com/miizuha               |
+| Member 3 | Nguyễn Trương Kiến Anh     |  25024070    | https://github.com/vincenzer0               |
+| Member 4 | Đinh Sỹ Đức    |  25024092    | https://github.com/syducc25-ops               |
+| Member 5 | Nguyễn Bảo Anh    |  25024066   | https://github.com/baoanhnguyen015-byte               |
 
 Thành phố phân tích
 
