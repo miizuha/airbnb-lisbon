@@ -12,3 +12,4 @@ pyyaml==6.0.2
 google-genai==3.0.0
 pydantic==2.12.5
 python-dotenv==1.0.1
+nltk==3.10.4
