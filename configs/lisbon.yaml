@@ -105,4 +105,5 @@ viz:
     - "spatial"      # Bản đồ giá/theo khu vực (geojson + geopandas)
     - "room_type_proportion"  # Heatmap cơ cấu loại phòng theo snapshot
     - "monthly_reviews"       # Số review theo tháng từ snapshot mới nhất
+    - "price_by_room_type"    # Boxplot giá theo loại phòng ở snapshot mới nhất
     - "llm"          # Kết quả phân tích review bằng LLM
