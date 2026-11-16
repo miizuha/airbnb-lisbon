@@ -11,6 +11,7 @@ import geopandas as gpd
 import seaborn as sns
 import matplotlib
 
+from src.kpi import parse_price
 from src.sentiment import LABEL_ALIASES, LABELS
 
 # Chạy không cần màn hình (server/CI) trước khi import pyplot
@@ -108,6 +109,38 @@ def plot_monthly_reviews(config: dict[str, Any]) -> None:
     save_figure(fig, Path(config["paths"]["figures_dir"]) / "temporal_review_activity.png")
 
 
+def plot_price_by_room_type(config: dict[str, Any]) -> None:
+    """Vẽ phân bố giá theo loại phòng, chỉ dùng snapshot mới nhất."""
+    city = config["city"]["main"]
+    snapshot = max(city["snapshots"])
+    path = Path(config["paths"]["raw_dir"]) / city["name"] / snapshot
+    df = pd.read_csv(path / "listings.csv.gz", usecols=["room_type", "price"])
+    df["room_type"] = df["room_type"].fillna("Unknown")
+    df["price"] = parse_price(df["price"])
+    totals = df["room_type"].value_counts()
+    data = df[df["price"] > 0]
+    if data.empty:
+        logger.warning("Không có giá hợp lệ, bỏ qua boxplot giá theo loại phòng.")
+        return
+    counts = data["room_type"].value_counts()
+    order = totals.index.tolist()
+    fig, ax = plt.subplots(figsize=(10, 6))
+    sns.boxplot(
+        data=data, x="room_type", y="price", order=order,
+        color="#8cb9d9", fliersize=2, ax=ax,
+    )
+    # Thang log giúp nhìn rõ hộp khi có giá rất cao; vẫn giữ các điểm ngoại lệ.
+    ax.set_yscale("log")
+    ax.set_title(f"{city['name'].title()}: price by room type ({snapshot})")
+    ax.set_ylabel(f"Price ({city['currency']}/night, log scale)")
+    ax.set_xlabel("Room type (valid price / total listings)")
+    ax.set_xticks(range(len(order)), labels=[
+        f"{room}\n{counts.get(room, 0):,} / {totals[room]:,}" for room in order
+    ])
+    fig.tight_layout()
+    save_figure(fig, Path(config["paths"]["figures_dir"]) / "price_by_room_type.png")
+
+
 def plot_llm_results(config: dict[str, Any]) -> None:
     """Vẽ sentiment và số review khen/chê từng khía cạnh từ cache LLM."""
     df = pd.read_parquet(config["llm"]["cache_file"])
@@ -160,6 +193,8 @@ def run(config: dict[str, Any]) -> None:
                 plot_room_type_proportion(config)
             elif group == "monthly_reviews":
                 plot_monthly_reviews(config)
+            elif group == "price_by_room_type":
+                plot_price_by_room_type(config)
             elif group == "llm":
                 plot_llm_results(config)
             else:

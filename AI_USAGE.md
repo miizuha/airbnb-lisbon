@@ -187,6 +187,22 @@
   hiện tại nên không được dùng để kết luận chất lượng LLM. Chi tiết và số liệu
   trong `reports/evaluation_notes.md`.
 
+### Bổ sung sử dụng AI ngày 2026-11-16
+
+- **Yêu cầu:** Thêm boxplot phân bố giá theo loại phòng trong `src/viz.py`.
+- **Thực hiện:** Thêm `plot_price_by_room_type()` và nhóm cấu hình
+  `price_by_room_type`; chỉ đọc listings gốc của snapshot mới nhất trong YAML.
+  Dùng lại `parse_price()`, không điền giá thiếu, chỉ vẽ giá dương. Ghi số
+  listing có giá hợp lệ/tổng listing theo loại phòng; loại phòng thiếu nhãn
+  được ghi `Unknown`. Trục giá dùng thang log và giữ các điểm ngoại lệ.
+- **Kiểm chứng:** Chạy `run()` với CSV gzip giả lập trong thư mục tạm,
+  kiểm tra chỉ dùng snapshot mới nhất, chuyển đổi/lọc giá, mẫu số theo nhóm,
+  nhãn trục và xuất PNG. Kiểm tra trường hợp mọi giá đều thiếu hoặc thiếu
+  file snapshot mới nhất: bỏ qua hình, không dùng giá snapshot cũ thay thế.
+  Kiểm tra cú pháp Python, đọc YAML và `git diff --check` đều đạt.
+- **Giới hạn:** Chưa xuất hình từ dữ liệu thật vì hiện không có file
+  `data/raw/lisbon/2026-06-23/listings.csv.gz` trong workspace.
+
 ## 5. Cam kết
 
 Yêu cầu tiếp theo ngày 2026-11-15: "vậy hãy để max review là 2500 đi, để đảm bảo
