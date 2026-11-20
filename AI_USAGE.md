@@ -232,7 +232,7 @@
 - **Giới hạn:** mixed của baseline là heuristic VADER, cần nhóm xem lại các lỗi
   thực tế; 100 nhãn tay chỉ có 1 nhãn neg. Cache LLM cũ không khớp model/prompt
   hiện tại nên không được dùng để kết luận chất lượng LLM. Chi tiết và số liệu
-  trong `reports/evaluation_notes.md`.
+  được sinh lại trong `reports/` khi chạy pipeline.
 
 ### Bổ sung sử dụng AI ngày 2026-11-16
 
@@ -249,6 +249,20 @@
   Kiểm tra cú pháp Python, đọc YAML và `git diff --check` đều đạt.
 - **Giới hạn:** Chưa xuất hình từ dữ liệu thật vì hiện không có file
   `data/raw/lisbon/2026-06-23/listings.csv.gz` trong workspace.
+
+### Bổ sung sử dụng AI ngày 2026-11-19
+
+- Nhóm yêu cầu thêm phân vị giá, chỉ số giá và hình trước và sau QA cho trung vị, trung bình và occupancy.
+- Codex thêm P75, P90, IQR và chỉ số trung vị lấy snapshot đầu bằng 100. Quy tắc `price_range` chỉ lọc các thống kê giá. Bảng `qa_kpi_comparison.csv` ghi giá trị và cỡ mẫu trước và sau QA. Codex bỏ `negative_review_share` khỏi bảng KPI thị trường vì cache LLM dùng mẫu review riêng.
+- Codex chạy KPI cho bốn snapshot Lisbon từ dữ liệu gốc và quyết định QA hiện có, xuất hình và chạy bộ kiểm thử.
+
+### Khám phá dữ liệu Lisbon ngày 2026-11-19
+
+Codex lưu luận điểm đã chốt về mùa vụ review trong `reports/analysis_stack.md`, cùng số liệu và cách chọn nhóm listing. Codex tính lại tỷ trọng listing theo số lượng listing của host và phân bố số đêm tối thiểu trên bốn snapshot Lisbon, dùng các quyết định QA của dự án và kiểm tra thay đổi điều kiện đặt chỗ trên cùng các ID listing.
+
+### Tổng hợp phân tích Lisbon ngày 2026-11-20
+
+Codex đối chiếu số đêm tối thiểu trên cùng listing và chia theo quy mô host. Kết quả và đoạn diễn giải đề xuất nằm ở mục 04 của `reports/analysis_stack.md`.
 
 ## 5. Cam kết
 

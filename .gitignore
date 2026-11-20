@@ -3,6 +3,12 @@ data/raw/
 data/processed/
 # Hand labels thì VẪN commit (data/samples/ không bị bỏ qua)
 
+# Sản phẩm sinh ra khi chạy pipeline (không commit)
+figures/*
+!figures/.gitkeep
+reports/*
+!reports/.gitkeep
+
 # Môi trường ảo
 .venv/
 venv/

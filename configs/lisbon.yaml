@@ -51,24 +51,46 @@ qa:
     - "missing_columns"              # Các cột bắt buộc không bị thiếu
     - "duplicate_reviews"            # review_id không trùng
     - "calendar_unique_listing_date" # Cặp (listing_id, date) trong calendar phải duy nhất
+  # Quyết định áp dụng khi luật FAIL; luật PASS luôn được giữ.
+  # row_count là cảnh báo cấp snapshot nên giữ; các luật còn lại loại dòng lỗi.
+  # Chỉ lọc bản sao dùng cho KPI, không sửa data/raw.
+  price_factor: 10.0
+  decisions:
+    row_count: "giữ"
+    id_uniqueness: "loại khỏi KPI"
+    price_range: "loại khỏi KPI"
+    missing_columns: "loại khỏi KPI"  # Thiếu cột bắt buộc: loại cả bảng
+    duplicate_reviews: "loại khỏi KPI"  # Giữ lần xuất hiện đầu tiên
+    calendar_unique_listing_date: "loại khỏi KPI"
+    file_readable: "loại khỏi KPI"
 
 kpi:
-  # TODO: Liệt kê đầy đủ các KPI nhóm định tính; mỗi KPI có tên + mô tả ngắn
+  # Danh mục KPI xuất trong bảng thị trường
   metrics:
     - name: "median_price"
       description: "Giá trung vị mỗi đêm theo snapshot"
     - name: "avg_price"
-      description: "Giá trung bình mỗi đêm (so với median -> bất bình đẳng giá)"
+      description: "Giá trung bình mỗi đêm theo snapshot"
+    - name: "price_p75"
+      description: "Phân vị 75 của giá mỗi đêm sau QA"
+    - name: "price_p90"
+      description: "Phân vị 90 của giá mỗi đêm sau QA"
+    - name: "price_iqr"
+      description: "Khoảng tứ phân vị giá P75 trừ P25"
+    - name: "price_index_vs_first_snapshot"
+      description: "Giá trung vị so với snapshot đầu tiên, lấy mốc gốc bằng 100"
+    - name: "listing_count"
+      description: "Số ID listing duy nhất, gồm listing thiếu giá"
     - name: "room_type_proportion"
       description: "Tỷ lệ loại phòng (Entire home/apt, Private room, Shared room) theo snapshot"
     - name: "occupancy_rate"
-      description: "Tỷ lệ đêm có khách (từ calendar, quy ước 90 ngày)"
+      description: "Tỷ lệ đêm không sẵn sàng trong cửa sổ 90 ngày từ calendar"
     - name: "listing_growth"
       description: "Tăng trưởng số listing giữa các snapshot"
     - name: "review_activity"
       description: "Số review mới theo tháng"
     - name: "minimum_nights_avg"
-      description: "Số đêm tối thiểu trung bình (phản ánh tác động quy định pháp lý)"
+      description: "Số đêm đặt tối thiểu trung bình do listing công bố"
 
 llm:
   # TODO: Điền model Gemini nhóm đăng ký dùng (ví dụ gemini-2.0-flash)
@@ -102,6 +124,8 @@ evaluate:
 viz:
   # Bật/tắt từng nhóm hình bằng cách thêm/xoá tên trong danh sách
   groups:
+    - "qa_comparison"   # Giá và occupancy trước/sau quyết định QA
+    - "price_trend"     # Phân vị, IQR và chỉ số giá theo snapshot
     - "spatial"      # Bản đồ giá/theo khu vực (geojson + geopandas)
     - "room_type_proportion"  # Heatmap cơ cấu loại phòng theo snapshot
     - "monthly_reviews"       # Số review theo tháng từ snapshot mới nhất

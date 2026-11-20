@@ -11,7 +11,8 @@ import geopandas as gpd
 import seaborn as sns
 import matplotlib
 
-from src.kpi import parse_price
+from src.kpi import valid_prices
+from src.qa import filter_for_kpi, load_kpi_decisions, read_kpi_input
 from src.sentiment import LABEL_ALIASES, LABELS
 
 # Chạy không cần màn hình (server/CI) trước khi import pyplot
@@ -109,16 +110,103 @@ def plot_monthly_reviews(config: dict[str, Any]) -> None:
     save_figure(fig, Path(config["paths"]["figures_dir"]) / "temporal_review_activity.png")
 
 
+def plot_price_trend(config: dict[str, Any]) -> None:
+    """Vẽ phân vị, IQR và chỉ số giá sau QA, giữ khoảng trống khi thiếu giá."""
+    city = config["city"]["main"]
+    snapshots = sorted(city["snapshots"])
+    data = pd.read_csv(Path(config["paths"]["processed_dir"]) / f"kpi_{city['name']}.csv")
+    metrics = ["median_price", "price_p75", "price_p90", "price_iqr",
+               "price_index_vs_first_snapshot"]
+    data = data.loc[data["kpi"].isin(metrics)]
+    values = data.pivot(index="snapshot", columns="kpi", values="value").reindex(
+        index=snapshots, columns=metrics
+    )
+    if not values.notna().any().any():
+        logger.warning("Không có giá hợp lệ, bỏ qua hình xu hướng giá.")
+        return
+
+    dates = pd.to_datetime(snapshots)
+    fig, (ax_price, ax_iqr, ax_index) = plt.subplots(
+        3, 1, figsize=(10, 8), sharex=True, layout="constrained",
+        gridspec_kw={"height_ratios": [2, 1, 1]},
+    )
+    for metric, label, color in zip(metrics[:3], ["Median", "P75", "P90"],
+                                    ["#0072B2", "#009E73", "#D55E00"]):
+        ax_price.plot(dates, values[metric], marker="o", label=label, color=color)
+    ax_price.legend(ncols=3, loc="upper left")
+    ax_price.set_ylabel(f"{city['currency']}/night")
+    ax_iqr.plot(dates, values["price_iqr"], marker="o", color="#6A4C93")
+    ax_iqr.set_ylabel(f"IQR ({city['currency']})")
+    ax_index.plot(dates, values["price_index_vs_first_snapshot"], marker="o", color="#0072B2")
+    ax_index.axhline(100, color="#888888", linewidth=1, linestyle="--")
+    ax_index.set_ylabel("Price index")
+    ax_index.set_xlabel(f"Snapshot ({snapshots[0]} = 100)")
+    ax_index.set_xticks(dates, snapshots)
+    for date in dates[values["median_price"].isna()]:
+        ax_price.annotate("No valid prices", (date, 0.07), xycoords=("data", "axes fraction"),
+                          ha="center", fontsize=9, color="#555555")
+    fig.suptitle(f"{city['name'].title()}: nightly price distribution after QA")
+    save_figure(fig, Path(config["paths"]["figures_dir"]) / "temporal_price_distribution.png")
+
+
+def plot_qa_comparison(config: dict[str, Any]) -> None:
+    """Đối chiếu cùng KPI trước và sau khi áp dụng quyết định QA."""
+    city = config["city"]["main"]
+    snapshots = sorted(city["snapshots"])
+    audit = pd.read_csv(Path(config["paths"]["reports_dir"]) / "qa_kpi_comparison.csv")
+    audit = audit.loc[audit["city"].eq(city["name"])]
+    if audit.empty:
+        return
+    panels = [
+        ("median_price", "Median nightly price", f"{city['currency']}/night", 1),
+        ("avg_price", "Mean nightly price", f"{city['currency']}/night", 1),
+        ("occupancy_rate", "Unavailable nights (90-day proxy)", "% of nights", 100),
+    ]
+    fig, axes = plt.subplots(3, 1, figsize=(10, 8), sharex=True, layout="constrained")
+    positions = list(range(len(snapshots)))
+    for ax, (kpi, title, unit, scale) in zip(axes, panels):
+        data = audit.loc[audit["kpi"].eq(kpi)].set_index("snapshot").reindex(snapshots)
+        before, after = data["before"] * scale, data["after"] * scale
+        for x, a, b in zip(positions, before, after):
+            if pd.notna(a) and pd.notna(b):
+                ax.plot([x - 0.1, x + 0.1], [a, b], color="#BBBBBB", zorder=1)
+            if pd.isna(a) and pd.isna(b):
+                ax.annotate("No data", (x, 0.08), xycoords=("data", "axes fraction"),
+                            ha="center", fontsize=9, color="#555555")
+        ax.scatter([x - 0.1 for x in positions], before, color="#0072B2",
+                   marker="o", label="Before QA", zorder=2)
+        ax.scatter([x + 0.1 for x in positions], after, color="#D55E00",
+                   marker="D", label="After QA", zorder=2)
+        ax.set_title(title, loc="left")
+        ax.set_ylabel(unit)
+        if kpi == "occupancy_rate":
+            ax.set_ylim(0, 100)
+    axes[0].legend(loc="best", ncols=2)
+    axes[-1].set_xticks(positions, snapshots)
+    axes[-1].set_xlim(-0.4, len(snapshots) - 0.6)
+    axes[-1].set_xlabel("Snapshot")
+    fig.suptitle(f"{city['name'].title()}: KPI sensitivity to QA decisions")
+    save_figure(fig, Path(config["paths"]["figures_dir"]) / "qa_before_after.png")
+
+
 def plot_price_by_room_type(config: dict[str, Any]) -> None:
     """Vẽ phân bố giá theo loại phòng, chỉ dùng snapshot mới nhất."""
     city = config["city"]["main"]
     snapshot = max(city["snapshots"])
     path = Path(config["paths"]["raw_dir"]) / city["name"] / snapshot
-    df = pd.read_csv(path / "listings.csv.gz", usecols=["room_type", "price"])
+    qa_report = Path(config["paths"]["reports_dir"]) / "qa_report.csv"
+    decisions = load_kpi_decisions(qa_report, city["name"], snapshot, "listings.csv.gz")
+    if any(r.rule == "file_readable" and not r.passed for r in decisions):
+        logger.warning("Không đọc được listings, bỏ qua boxplot giá.")
+        return
+    df = read_kpi_input(path / "listings.csv.gz", ["id", "room_type", "price"])
     df["room_type"] = df["room_type"].fillna("Unknown")
-    df["price"] = parse_price(df["price"])
-    totals = df["room_type"].value_counts()
-    data = df[df["price"] > 0]
+    price_factor = (config.get("qa") or {}).get("price_factor", 10.0)
+    listings = filter_for_kpi(df, [r for r in decisions if r.rule != "price_range"])
+    totals = listings["room_type"].value_counts()
+    priced = filter_for_kpi(df, decisions, price_factor)
+    prices = valid_prices(priced["price"])
+    data = priced.loc[prices.index].assign(price=prices)
     if data.empty:
         logger.warning("Không có giá hợp lệ, bỏ qua boxplot giá theo loại phòng.")
         return
@@ -129,11 +217,11 @@ def plot_price_by_room_type(config: dict[str, Any]) -> None:
         data=data, x="room_type", y="price", order=order,
         color="#8cb9d9", fliersize=2, ax=ax,
     )
-    # Thang log giúp nhìn rõ hộp khi có giá rất cao; vẫn giữ các điểm ngoại lệ.
+    # Thang log giúp nhìn rõ hộp và các ngoại lệ còn lại sau QA.
     ax.set_yscale("log")
     ax.set_title(f"{city['name'].title()}: price by room type ({snapshot})")
     ax.set_ylabel(f"Price ({city['currency']}/night, log scale)")
-    ax.set_xlabel("Room type (valid price / total listings)")
+    ax.set_xlabel("Room type (prices used after QA / listings)")
     ax.set_xticks(range(len(order)), labels=[
         f"{room}\n{counts.get(room, 0):,} / {totals[room]:,}" for room in order
     ])
@@ -195,6 +283,10 @@ def run(config: dict[str, Any]) -> None:
                 plot_monthly_reviews(config)
             elif group == "price_by_room_type":
                 plot_price_by_room_type(config)
+            elif group == "price_trend":
+                plot_price_trend(config)
+            elif group == "qa_comparison":
+                plot_qa_comparison(config)
             elif group == "llm":
                 plot_llm_results(config)
             else:
