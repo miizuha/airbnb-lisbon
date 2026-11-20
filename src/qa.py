@@ -293,7 +293,8 @@ def load_for_kpi(
 
 def read_kpi_input(path: Path, columns: list[str]) -> pd.DataFrame:
     """Đọc các cột cần tính, bảo toàn ID và để trống cột đầu vào bị thiếu."""
-    dtype = {c: str for c in ("id", "listing_id", "reviewer_id", "price") if c in columns}
+    dtype = {c: str for c in ("id", "listing_id", "host_id", "reviewer_id", "price")
+             if c in columns}
     df = pd.read_csv(path, usecols=lambda col: col in columns, dtype=dtype)
     missing = set(columns) - set(df.columns)
     for col in missing:

@@ -65,6 +65,11 @@ qa:
     file_readable: "loại khỏi KPI"
 
 kpi:
+  review_seasonality_start_year: 2024
+  # Cùng 60 ngày nhận phòng ở hai snapshot đầu/cuối.
+  short_stay_calendar_window:
+    start: "2026-07-02"
+    days: 60
   # Danh mục KPI xuất trong bảng thị trường
   metrics:
     - name: "median_price"
@@ -81,6 +86,8 @@ kpi:
       description: "Giá trung vị so với snapshot đầu tiên, lấy mốc gốc bằng 100"
     - name: "listing_count"
       description: "Số ID listing duy nhất, gồm listing thiếu giá"
+    - name: "priced_listing_count"
+      description: "Số ID listing có giá hợp lệ sau QA"
     - name: "room_type_proportion"
       description: "Tỷ lệ loại phòng (Entire home/apt, Private room, Shared room) theo snapshot"
     - name: "occupancy_rate"
@@ -89,8 +96,22 @@ kpi:
       description: "Tăng trưởng số listing giữa các snapshot"
     - name: "review_activity"
       description: "Số review mới theo tháng"
-    - name: "minimum_nights_avg"
-      description: "Số đêm đặt tối thiểu trung bình do listing công bố"
+    - name: "review_seasonality_monthly_count"
+      description: "Review theo tháng đầy đủ trong nhóm listing cố định, kèm số listing và so sánh tháng 4–5 với tháng 1–2"
+    - name: "short_stay_share"
+      description: "Tỷ lệ listing có minimum_nights 1–2 trên listing có giá trị nguyên 1–365, kèm tử số và mẫu số"
+    - name: "host_share_by_size"
+      description: "Tỷ lệ host theo số listing (1, 2–4, 5+), kèm số host"
+    - name: "listing_share_by_host_size"
+      description: "Tỷ lệ và số listing theo nhóm quy mô của host có ID"
+    - name: "minimum_nights_paired_change_count"
+      description: "Số listing giảm, giữ nguyên, tăng mức tối thiểu khi ghép hai mốc theo ID và loại phòng"
+    - name: "short_stay_paired_host_share_first"
+      description: "Tỷ lệ 1–2 đêm ở mốc đầu trên các listing giữ nguyên host, loại phòng và nhóm quy mô"
+    - name: "short_stay_paired_host_share_last"
+      description: "Tỷ lệ 1–2 đêm ở mốc cuối trên cùng nhóm listing đã ghép"
+    - name: "short_stay_calendar_days_avg"
+      description: "Số ngày đến trung bình có mức tối thiểu 1–2 đêm, kèm số listing ghép được và chiều thay đổi"
 
 llm:
   # TODO: Điền model Gemini nhóm đăng ký dùng (ví dụ gemini-2.0-flash)
@@ -126,8 +147,13 @@ viz:
   groups:
     - "qa_comparison"   # Giá và occupancy trước/sau quyết định QA
     - "price_trend"     # Phân vị, IQR và chỉ số giá theo snapshot
-    - "spatial"      # Bản đồ giá/theo khu vực (geojson + geopandas)
-    - "room_type_proportion"  # Heatmap cơ cấu loại phòng theo snapshot
-    - "monthly_reviews"       # Số review theo tháng từ snapshot mới nhất
-    - "price_by_room_type"    # Boxplot giá theo loại phòng ở snapshot mới nhất
-    - "llm"          # Kết quả phân tích review bằng LLM
+    - "review_seasonality"  # Nhóm listing cố định, chỉ các tháng đầy đủ
+    - "host_concentration"  # Tỷ trọng host và listing theo quy mô host
+    - "short_stay"          # Xu hướng chung và cùng listing trong từng nhóm host
+    - "short_stay_calendar" # Quy định số đêm tối thiểu trên cùng ngày nhận phòng
+    - "llm"                # Chỉ vẽ khi có kết quả từ model và prompt hiện tại
+    # Hình phụ dùng khi cần phân tích thêm:
+    # - "spatial"
+    # - "room_type_proportion"
+    # - "monthly_reviews"
+    # - "price_by_room_type"

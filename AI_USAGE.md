@@ -264,6 +264,10 @@ Codex lưu luận điểm đã chốt về mùa vụ review trong `reports/analy
 
 Codex đối chiếu số đêm tối thiểu trên cùng listing và chia theo quy mô host. Kết quả và đoạn diễn giải đề xuất nằm ở mục 04 của `reports/analysis_stack.md`.
 
+### Kiểm tra bằng chứng về khách ở ngắn ngày ngày 2026-11-20
+
+Codex ghép listing Lisbon theo ID qua hai snapshot và đối chiếu số đêm tối thiểu trên cùng ngày đến. Codex rà soát từ khóa trong mô tả rồi kiểm tra một trường hợp chuyển từ quảng bá kỳ ở dài sang kỳ ở ngắn. Phương pháp và số liệu nằm ở mục 05 của `reports/analysis_stack.md`.
+
 ## 5. Cam kết
 
 Yêu cầu tiếp theo ngày 2026-11-15: "vậy hãy để max review là 2500 đi, để đảm bảo
@@ -273,3 +277,7 @@ Không gọi Gemini API trong lần chỉnh cấu hình này.
 
 Chúng tôi cam kết nội dung file này là **trung thực và đầy đủ**. Chúng tôi hiểu rằng
 khai báo sai việc sử dụng AI có thể bị xem là vi phạm quy định học thuật của trường.
+
+### Cập nhật KPI và biểu đồ Lisbon ngày 2026-11-20
+
+Codex sửa `src/kpi.py`, `src/viz.py` và `configs/lisbon.yaml` để tái lập các luận điểm về mùa vụ review, quy mô host và số đêm tối thiểu từ pipeline. Các KPI lưu cả cỡ mẫu cho các phép so sánh và các biểu đồ LLM chỉ dùng cache khớp model và phiên bản prompt. Kiểm tra trên bốn snapshot Lisbon bằng chế độ `--skip-llm`.

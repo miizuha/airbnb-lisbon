@@ -97,12 +97,17 @@ Danh mục KPI chính nằm ở `kpi.metrics` trong cấu hình.
 | `price_p75`, `price_p90` | listings | Phân vị 75 và 90 của giá mỗi đêm |
 | `price_iqr` | listings | P75 − P25, độ rộng của 50% giá ở giữa |
 | `price_index_vs_first_snapshot` | listings | 100 × giá trung vị của mốc hiện tại / giá trung vị của mốc đầu |
-| `listing_count` | listings | Số ID listing duy nhất theo snapshot |
+| `listing_count`, `priced_listing_count` | listings | Số ID listing duy nhất và số ID có giá hợp lệ sau QA |
 | `room_type_proportion` | listings | Tỷ lệ loại phòng (Entire home/apt, Private room, Shared room) |
 | `occupancy_rate` | calendar | Tỷ lệ đêm không sẵn sàng trong cửa sổ 90 ngày, gồm cả các đêm host chặn |
 | `listing_growth` | listings | Tăng trưởng số listing giữa các snapshot |
 | `review_activity` | reviews | Số review mới theo tháng |
-| `minimum_nights_avg` | listings | Số đêm đặt tối thiểu trung bình do listing công bố |
+| `review_seasonality_monthly_count` | reviews, listings | Số review theo tháng đầy đủ của nhóm listing cố định, có giá ở các mốc có dữ liệu giá và đã có review trước năm 2024 |
+| `short_stay_share` | listings | Tỷ lệ yêu cầu 1–2 đêm trên listing có số đêm tối thiểu hợp lệ (số nguyên từ 1 đến 365) |
+| `host_share_by_size`, `listing_share_by_host_size` | listings | Tỷ trọng host và listing trong từng nhóm quy mô host (1, 2–4, 5+) |
+| `minimum_nights_paired_change_count` | listings | Số listing giảm, giữ nguyên hoặc tăng mức tối thiểu, ghép hai mốc theo ID và loại phòng |
+| `short_stay_paired_host_share_first`, `short_stay_paired_host_share_last` | listings | Tỷ lệ 1–2 đêm hai đầu kỳ trên cùng listing, giữ nguyên host, loại phòng và nhóm quy mô |
+| `short_stay_calendar_days_avg` | calendar, listings | Số ngày nhận phòng trung bình có mức tối thiểu 1–2 đêm, tính trên listing đã hạ mức tối thiểu xuống 1–2 đêm và có đủ dữ liệu lịch ở hai mốc |
 
 Khi snapshot không có giá hợp lệ, các KPI giá để trống. Nếu mốc đầu thiếu
 trung vị, toàn bộ chuỗi chỉ số giá để trống. Hình
