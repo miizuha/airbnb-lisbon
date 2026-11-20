@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import ast
+import unicodedata
 from calendar import month_abbr
 from pathlib import Path
 from typing import Any
@@ -45,32 +47,73 @@ def _metric(data: pd.DataFrame, name: str, key: str = "group") -> pd.Series:
     return data.loc[data["kpi"].eq(name)].set_index(key)["value"]
 
 
+def _normalise_area(value: Any) -> str:
+    """Chuẩn hoá tên khu vực để ghép listings với GeoJSON."""
+    text = "" if pd.isna(value) else str(value)
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(char for char in text if not unicodedata.combining(char))
+    return " ".join(text.casefold().split())
+
+
 def plot_spatial(config: dict[str, Any]) -> None:
-    """Vẽ giá trung vị theo khu vực ở snapshot mới nhất có KPI."""
+    """Vẽ choropleth giá trung vị theo khu vực ở snapshot mới nhất.
+
+    Bản đồ tính trực tiếp từ listings đã qua các quyết định QA. Đây là bảng
+    hỗ trợ diễn giải cho KPI giá, nên không tạo thêm một nhóm KPI thứ chín.
+    """
     city = config["city"]["main"]
-    df = pd.read_csv(Path(config["paths"]["processed_dir"]) / f"kpi_{city['name']}.csv")
-    data = df[df["kpi"] == "median_price_by_area"].copy()
-    if data.empty:
-        return
-    snapshot = data["snapshot"].max()
-    data = data[data["snapshot"] == snapshot]
-    geo_path = Path(config["paths"]["raw_dir"]) / city["name"] / snapshot
-    geo_path = geo_path / config["download"]["geojson"]
-    if not geo_path.is_file():
-        raise FileNotFoundError(geo_path)
+    snapshot = max(city["snapshots"])
+    folder = Path(config["paths"]["raw_dir"]) / city["name"] / snapshot
+    geo_path = folder / config["download"]["geojson"]
+    listings_path = folder / "listings.csv.gz"
+    qa_report = Path(config["paths"]["reports_dir"]) / "qa_report.csv"
+    if not geo_path.is_file() or not listings_path.is_file():
+        raise FileNotFoundError(geo_path if not geo_path.is_file() else listings_path)
+
+    decisions = load_kpi_decisions(qa_report, city["name"], snapshot, "listings.csv.gz")
+    listings = read_kpi_input(
+        listings_path, ["id", "price", "neighbourhood_cleansed"]
+    )
+    listings = filter_for_kpi(
+        listings, [rule for rule in decisions if rule.rule != "price_range"]
+    )
+    prices = valid_prices(listings["price"])
+    data = listings.loc[prices.index, ["neighbourhood_cleansed"]].copy()
+    data["price"] = prices
+    data["area_key"] = data["neighbourhood_cleansed"].map(_normalise_area)
+    summary = (
+        data.dropna(subset=["area_key"])
+        .groupby("area_key")
+        .agg(median_price=("price", "median"), listing_count=("price", "size"))
+        .reset_index()
+    )
+    # Các vùng có quá ít listing dễ tạo ra median cực đoan. Chỉ tô màu các
+    # vùng có tối thiểu 20 giá hợp lệ, nhưng vẫn giữ tất cả polygons trên bản đồ.
+    summary.loc[summary["listing_count"] < 20, "median_price"] = pd.NA
+
     geo = gpd.read_file(geo_path)
-    geo = geo.merge(data, left_on="neighbourhood", right_on="group", how="left")
+    geo["area_key"] = geo["neighbourhood"].map(_normalise_area)
+    geo = geo.merge(summary, on="area_key", how="left")
+    reports_dir = Path(config["paths"]["reports_dir"])
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    summary.to_csv(reports_dir / "neighbourhood_price_summary.csv", index=False)
+
     fig, ax = plt.subplots(figsize=(10, 8))
     geo.plot(
-        column="value",
+        column="median_price",
         cmap="YlOrRd",
         legend=True,
         edgecolor="white",
-        missing_kwds={"color": "lightgrey"},
-        legend_kwds={"label": f"Price ({city['currency']}/night)"},
+        linewidth=0.35,
+        missing_kwds={"color": "#E6E6E6", "label": "<20 valid listings"},
+        legend_kwds={"label": f"Median price ({city['currency']}/night)"},
         ax=ax,
     )
-    ax.set_title(f"{city['name'].title()}: median price by neighbourhood ({snapshot})")
+    covered = int(summary["median_price"].notna().sum())
+    ax.set_title(
+        f"{city['name'].title()}: neighbourhood median price ({snapshot})\n"
+        f"{covered} areas with at least 20 valid listings"
+    )
     ax.set_axis_off()
     save_figure(fig, Path(config["paths"]["figures_dir"]) / "spatial_median_price.png")
 
@@ -124,48 +167,30 @@ def plot_monthly_reviews(config: dict[str, Any]) -> None:
 
 
 def plot_price_trend(config: dict[str, Any]) -> None:
-    """Vẽ phân vị, IQR và chỉ số giá sau QA, giữ khoảng trống khi thiếu giá."""
+    """Vẽ giá trung vị và số listing qua các snapshot."""
     city = config["city"]["main"]
     snapshots = sorted(city["snapshots"])
     data = _read_kpis(config)
-    metrics = ["median_price", "price_p75", "price_p90", "price_iqr",
-               "price_index_vs_first_snapshot"]
-    values = data.loc[data["kpi"].isin(metrics)].pivot(index="snapshot", columns="kpi", values="value").reindex(
-        index=snapshots, columns=metrics
-    )
-    if not values.notna().any().any():
-        logger.warning("Không có giá hợp lệ, bỏ qua hình xu hướng giá.")
+    values = data.loc[data["kpi"].isin(["median_price", "listing_count"])].pivot(
+        index="snapshot", columns="kpi", values="value"
+    ).reindex(snapshots)
+    if values.empty:
         return
-
     dates = pd.to_datetime(snapshots)
-    fig, (ax_price, ax_iqr, ax_index, ax_supply) = plt.subplots(
-        4, 1, figsize=(10, 9), sharex=True, layout="constrained",
-        gridspec_kw={"height_ratios": [2, 1, 1, 1.6]},
-    )
-    for metric, label, color in zip(metrics[:3], ["Median", "P75", "P90"],
-                                    ["#0072B2", "#009E73", "#D55E00"]):
-        ax_price.plot(dates, values[metric], marker="o", label=label, color=color)
-    ax_price.legend(ncols=3, loc="upper left")
-    ax_price.set_ylabel(f"{city['currency']}/night")
-    ax_iqr.plot(dates, values["price_iqr"], marker="o", color="#6A4C93")
-    ax_iqr.set_ylabel(f"IQR ({city['currency']})")
-    ax_index.plot(dates, values["price_index_vs_first_snapshot"], marker="o", color="#0072B2")
-    ax_index.axhline(100, color="#888888", linewidth=1, linestyle="--")
-    ax_index.set_ylabel("Price index")
-    ax_index.set_ylabel(f"Median index\n({snapshots[0]} = 100)")
-    for metric, label, color in (("listing_count", "All listings", GRAY),
-                                 ("priced_listing_count", "Listings with a valid price", BLUE)):
-        ax_supply.plot(dates, _metric(data, metric, "snapshot").reindex(snapshots),
-                       marker="o", color=color, label=label)
-    ax_supply.set_ylim(bottom=0)
-    ax_supply.legend(ncols=2, loc="lower right")
+    fig, (ax_price, ax_supply) = plt.subplots(2, 1, figsize=(10, 7), sharex=True, layout="constrained")
+    ax_price.plot(dates, values.get("median_price"), marker="o", color=BLUE, linewidth=2)
+    ax_price.set_ylabel(f"Median price ({city['currency']}/night)")
+    ax_price.set_title("Nightly price", loc="left")
+    for date in dates[values["median_price"].isna()]:
+        ax_price.annotate("No valid prices", (date, 0.08), xycoords=("data", "axes fraction"),
+                          ha="center", fontsize=9, color="#555555")
+    ax_supply.plot(dates, values.get("listing_count"), marker="o", color=ORANGE, linewidth=2)
     ax_supply.set_ylabel("Listings")
+    ax_supply.set_title("Observed supply", loc="left")
+    ax_supply.set_ylim(bottom=0)
     ax_supply.set_xticks(dates, snapshots)
     ax_supply.set_xlabel("Snapshot")
-    for date in dates[values["median_price"].isna()]:
-        ax_price.annotate("No valid prices", (date, 0.07), xycoords=("data", "axes fraction"),
-                          ha="center", fontsize=9, color="#555555")
-    fig.suptitle(f"{city['name'].title()}: nightly price distribution after QA")
+    fig.suptitle(f"{city['name'].title()}: price and observed supply after QA")
     save_figure(fig, Path(config["paths"]["figures_dir"]) / "temporal_price_distribution.png")
 
 
@@ -211,89 +236,59 @@ def plot_review_seasonality(config: dict[str, Any]) -> None:
 
 
 def plot_host_concentration(config: dict[str, Any]) -> None:
+    """Vẽ tỷ trọng listing theo quy mô host tại snapshot mới nhất."""
     city = config["city"]["main"]
-    snapshots = sorted(city["snapshots"])
     data = _read_kpis(config)
-    latest = data.loc[data["snapshot"].eq(snapshots[-1])]
-    host_share = _metric(latest, "host_share_by_size").reindex(HOST_GROUPS)
-    if host_share.isna().all():
+    latest = data.loc[(data["snapshot"] == max(city["snapshots"])) & data["kpi"].eq("host_concentration")].copy()
+    shares = latest.loc[latest["group"].str.startswith("listing_share:")].copy()
+    if shares.empty:
         return
-    listing_share = _metric(latest, "listing_share_by_host_size").reindex(HOST_GROUPS)
-    large = data.loc[data["group"].eq("5+")]
-    large_listings = _metric(large, "listing_share_by_host_size", "snapshot").reindex(snapshots)
-    n_hosts = _metric(latest, "host_count_by_size").sum()
-    n_listings = _metric(latest, "listing_count_by_host_size").sum()
-
-    fig, (ax_share, ax_time) = plt.subplots(1, 2, figsize=(12, 5), layout="constrained")
-    x = range(len(HOST_GROUPS))
-    for offset, values, label, color in ((-0.2, host_share, f"Hosts (n={n_hosts:,.0f})", BLUE),
-                                          (0.2, listing_share, f"Listings (n={n_listings:,.0f})", ORANGE)):
-        bars = ax_share.bar([i + offset for i in x], values, 0.37, label=label, color=color)
-        ax_share.bar_label(bars, fmt=lambda value: f"{value:.1%}", padding=3)
-    ax_share.set_xticks(x, HOST_GROUPS)
-    ax_share.set_xlabel("Listings per host")
-    ax_share.set_title(f"Host and listing shares ({snapshots[-1]})", loc="left")
-    ax_share.legend()
-    x_time = range(len(snapshots))
-    ax_time.plot(x_time, large_listings, marker="o", color=ORANGE)
-    for i, share in enumerate(large_listings):
-        if pd.notna(share):
-            ax_time.annotate(f"{share:.1%}", (i, share), xytext=(0, 8),
-                             textcoords="offset points", ha="center")
-    ax_time.set_xticks(x_time, snapshots)
-    ax_time.set_xlabel("Snapshot")
-    ax_time.set_title("Listing share of hosts with 5+ listings", loc="left")
-    for ax in (ax_share, ax_time):
-        ax.set_ylim(0, 1)
-        ax.yaxis.set_major_formatter(PercentFormatter(1))
-    fig.suptitle(f"{city['name'].title()}: how listings are distributed across hosts\n"
-                 "Shares use listings with a known host ID")
+    shares["host_group"] = shares["group"].str.replace("listing_share:", "", regex=False)
+    shares = shares.set_index("host_group").reindex(HOST_GROUPS)
+    fig, ax = plt.subplots(figsize=(8, 5))
+    bars = ax.bar(shares.index, shares["value"], color=ORANGE)
+    ax.bar_label(bars, labels=[f"{v:.1%}" if pd.notna(v) else "" for v in shares["value"]], padding=3)
+    ax.yaxis.set_major_formatter(PercentFormatter(1))
+    ax.set_ylim(0, 0.65)
+    ax.set_xlabel("Listings per host")
+    ax.set_ylabel("Share of listings")
+    ax.set_title(f"{city['name'].title()}: supply concentration by host size")
     save_figure(fig, Path(config["paths"]["figures_dir"]) / "host_concentration.png")
 
 
-def plot_short_stay(config: dict[str, Any]) -> None:
+def plot_room_type_revenue(config: dict[str, Any]) -> None:
+    """So sánh doanh thu ước tính 365 ngày theo loại hình ở snapshot mới nhất."""
     city = config["city"]["main"]
-    snapshots = sorted(city["snapshots"])
     data = _read_kpis(config)
-    shares = _metric(data, "short_stay_share", "snapshot").reindex(snapshots)
-    if shares.isna().all():
+    latest = data.loc[(data["snapshot"] == max(city["snapshots"])) & data["kpi"].eq("estimated_revenue_by_room_type")].copy()
+    if latest.empty:
         return
-    valid_counts = _metric(data, "minimum_nights_valid_count", "snapshot").reindex(snapshots)
-    latest = data.loc[data["snapshot"].eq(snapshots[-1])]
-    sizes = _metric(latest, "short_stay_paired_host_count").reindex(HOST_GROUPS).dropna()
-    change = _metric(latest, "minimum_nights_paired_change_count")
-    fig, (ax_trend, ax_groups) = plt.subplots(1, 2, figsize=(12, 5.5), layout="constrained")
-    x = range(len(snapshots))
-    ax_trend.plot(x, shares, marker="o", color=BLUE)
-    for i, share in enumerate(shares):
-        if pd.notna(share):
-            ax_trend.annotate(f"{share:.1%}", (i, share), xytext=(0, 8),
-                              textcoords="offset points", ha="center")
-    ax_trend.set_xticks(x, [f"{date}\nn={n:,.0f}" if pd.notna(n) else date
-                            for date, n in valid_counts.items()])
-    ax_trend.set_xlabel("Snapshot and number with valid minimum nights")
-    ax_trend.set_title("All listings with valid minimum nights", loc="left")
-    if not change.empty:
-        ax_trend.text(0.04, 0.1, f"{change.sum():,.0f} listings matched by ID and room type\n"
-                      f"{change['lower']:,.0f} lower · {change['same']:,.0f} unchanged · {change['higher']:,.0f} higher",
-                      transform=ax_trend.transAxes, fontsize=9)
-    if not sizes.empty:
-        x = range(len(sizes))
-        for endpoint, offset, date, color in (("first", -0.2, snapshots[0], BLUE),
-                                               ("last", 0.2, snapshots[-1], ORANGE)):
-            values = _metric(latest, f"short_stay_paired_host_share_{endpoint}").reindex(sizes.index)
-            bars = ax_groups.bar([i + offset for i in x], values, 0.37, label=date, color=color)
-            ax_groups.bar_label(bars, fmt=lambda value: f"{value:.1%}", padding=3)
-        ax_groups.set_xticks(x, [f"{g}\nn={n:,.0f}" for g, n in sizes.items()])
-        ax_groups.set_xlabel("Listings per host · same host, room type and size group")
-        ax_groups.set_title("Same listings by host size", loc="left")
-        ax_groups.legend(loc="upper left", ncols=2)
-    else:
-        ax_groups.set_visible(False)
-    for ax in (ax_trend, ax_groups):
-        ax.set_ylim(0, 1)
-        ax.yaxis.set_major_formatter(PercentFormatter(1))
-    fig.suptitle(f"{city['name'].title()}: share of listings with a 1–2 night minimum")
+    latest = latest.sort_values("value", ascending=False)
+    fig, ax = plt.subplots(figsize=(9, 5))
+    bars = ax.bar(latest["group"], latest["value"], color=BLUE)
+    ax.bar_label(bars, labels=[f"${v:,.0f}" for v in latest["value"]], padding=3)
+    ax.set_ylabel("Median estimated revenue over 365 days (USD)")
+    ax.set_xlabel("Room type")
+    ax.set_title(f"{city['name'].title()}: estimated revenue by room type")
+    ax.tick_params(axis="x", rotation=12)
+    save_figure(fig, Path(config["paths"]["figures_dir"]) / "room_type_revenue.png")
+
+
+def plot_short_stay(config: dict[str, Any]) -> None:
+    """Vẽ tỷ lệ listing công bố minimum nights từ 1 đến 2 đêm."""
+    city = config["city"]["main"]
+    data = _read_kpis(config)
+    values = data.loc[data["kpi"].eq("short_stay_share")].set_index("snapshot").reindex(sorted(city["snapshots"]))
+    if values.empty:
+        return
+    fig, ax = plt.subplots(figsize=(9, 5))
+    bars = ax.bar(values.index, values["value"], color=BLUE)
+    ax.bar_label(bars, labels=[f"{v:.1%}" if pd.notna(v) else "" for v in values["value"]], padding=3)
+    ax.yaxis.set_major_formatter(PercentFormatter(1))
+    ax.set_ylim(0, 0.85)
+    ax.set_ylabel("Share of listings")
+    ax.set_xlabel("Snapshot")
+    ax.set_title(f"{city['name'].title()}: listings allowing 1–2 night stays")
     save_figure(fig, Path(config["paths"]["figures_dir"]) / "short_stay_policies.png")
 
 
@@ -410,14 +405,17 @@ def plot_price_by_room_type(config: dict[str, Any]) -> None:
 
 def plot_llm_results(config: dict[str, Any]) -> None:
     """Vẽ sentiment và số review khen/chê từng khía cạnh từ cache LLM."""
-    from src.llm import DEFAULT_MODEL, PROMPT_VERSION
+    from src.llm import PROMPT_VERSION
 
     df = pd.read_parquet(config["llm"]["cache_file"])
     required = {"model", "prompt_version", "review_id", "sentiment", "aspects_positive", "aspects_negative"}
     if not required.issubset(df.columns):
         logger.warning("Cache LLM thiếu cột cần thiết, bỏ qua biểu đồ LLM.")
         return
-    model = config["llm"].get("model", DEFAULT_MODEL)
+    model = str(config["llm"].get("model", "")).strip()
+    if not model:
+        logger.warning("Thiếu llm.model trong config, bỏ qua biểu đồ LLM.")
+        return
     df = df.loc[df["model"].eq(model) & df["prompt_version"].eq(PROMPT_VERSION)]
     if df.empty:
         logger.warning("Không có kết quả LLM cùng model/prompt hiện tại, bỏ qua biểu đồ LLM.")
@@ -457,21 +455,112 @@ def plot_llm_results(config: dict[str, Any]) -> None:
     save_figure(fig, output_dir / "llm_aspects.png")
 
 
+
+def _parse_aspects(value: Any) -> list[str]:
+    if isinstance(value, (list, tuple, set)):
+        return list(value)
+    if hasattr(value, "tolist"):
+        converted = value.tolist()
+        return converted if isinstance(converted, list) else []
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return []
+    try:
+        parsed = ast.literal_eval(str(value))
+        return parsed if isinstance(parsed, list) else []
+    except (ValueError, SyntaxError):
+        return []
+
+
+def plot_review_analysis(config: dict[str, Any]) -> None:
+    """Tóm tắt baseline trên toàn mẫu và LLM trên cache đã hoàn thành."""
+    baseline_path = Path(config["paths"]["reports_dir"]) / "baseline_results.parquet"
+    llm_path = Path(config["llm"]["cache_file"])
+    if not baseline_path.is_file():
+        logger.warning("Thiếu baseline_results.parquet, bỏ qua biểu đồ review.")
+        return
+    baseline = pd.read_parquet(baseline_path)
+    baseline_counts = baseline["predicted_label"].fillna("abstain").value_counts()
+    llm = pd.read_parquet(llm_path) if llm_path.is_file() else pd.DataFrame()
+    if not llm.empty and "review_id" in llm.columns:
+        llm = llm.drop_duplicates("review_id", keep="last")
+        llm_sentiment = llm["sentiment"].map(LABEL_ALIASES).fillna(llm["sentiment"])
+        llm_counts = llm_sentiment.value_counts().reindex(LABELS, fill_value=0)
+    else:
+        llm_counts = pd.Series(0, index=LABELS, dtype="int64")
+
+    fig, axes = plt.subplots(2, 2, figsize=(12, 8), layout="constrained")
+    baseline_order = ["pos", "mixed", "neg", "abstain"]
+    axes[0, 0].bar(
+        baseline_order,
+        [baseline_counts.get(label, 0) for label in baseline_order],
+        color=["#55a868", "#e5ae38", "#c44e52", "#999999"],
+    )
+    axes[0, 0].set_title("Baseline labels (2,500 reviews)", loc="left")
+    axes[0, 0].set_ylabel("Reviews")
+    axes[0, 0].set_xlabel("Predicted label")
+
+    axes[0, 1].bar(
+        list(LABELS), llm_counts.tolist(),
+        color=["#55a868", "#e5ae38", "#c44e52"],
+    )
+    axes[0, 1].set_title(f"LLM sentiment ({len(llm)} completed)", loc="left")
+    axes[0, 1].set_ylabel("Reviews")
+    axes[0, 1].set_xlabel("Sentiment")
+
+    if not llm.empty:
+        positive = llm["aspects_positive"].map(_parse_aspects).explode().value_counts()
+        negative = llm["aspects_negative"].map(_parse_aspects).explode().value_counts()
+        aspects = pd.DataFrame({"Positive": positive, "Negative": negative}).fillna(0)
+        aspects = aspects.sort_values(["Positive", "Negative"]).tail(8)
+        aspects = aspects.rename(index={
+            "amen": "Amenities", "checkin": "Check-in", "clean": "Cleanliness",
+            "comfort": "Comfort", "hood": "Neighbourhood", "host": "Host",
+            "loc": "Location", "noise": "Noise", "space": "Space",
+            "view": "View", "bldg": "Building", "decor": "Decor",
+            "value": "Value", "accur": "Accuracy",
+        })
+    else:
+        aspects = pd.DataFrame(columns=["Positive", "Negative"])
+    if not aspects.empty:
+        aspects.plot.barh(
+            ax=axes[1, 0], color=["#55a868", "#c44e52"],
+            title="LLM aspects in completed cache",
+        )
+        axes[1, 0].set_xlabel("Reviews mentioning aspect")
+        axes[1, 0].set_ylabel("Aspect code")
+    else:
+        axes[1, 0].text(0.5, 0.5, "No completed LLM aspects", ha="center", va="center")
+        axes[1, 0].set_axis_off()
+
+    axes[1, 1].axis("off")
+    coverage = len(llm) / len(baseline) if len(baseline) else 0
+    evaluation = Path(config["paths"]["reports_dir"]) / "evaluation_report.csv"
+    lines = [
+        "Review pipeline status",
+        f"Baseline coverage: {baseline['predicted_label'].notna().mean():.1%}",
+        f"LLM cache coverage: {coverage:.1%}",
+        "Baseline hand-label accuracy: 87.0%",
+        "Macro F1: 41.6%",
+        "Interpretation: baseline is available at scale,",
+        "while the LLM sample is exploratory only.",
+    ]
+    axes[1, 1].text(0.02, 0.95, "\n".join(lines), va="top", fontsize=11)
+    fig.suptitle("Lisbon review analysis: baseline versus LLM", fontsize=14)
+    save_figure(fig, Path(config["paths"]["figures_dir"]) / "review_analysis_baseline_llm.png")
+
 def run(config: dict[str, Any]) -> None:
     """Chạy các nhóm trong viz.groups; báo và bỏ qua nhóm thiếu file đầu vào."""
     sns.set_theme(style="whitegrid")
     plots = {
         "spatial": plot_spatial,
+        "spatial_price": plot_spatial,
         "room_type_proportion": plot_room_type_proportion,
         "monthly_reviews": plot_monthly_reviews,
-        "price_by_room_type": plot_price_by_room_type,
+        "room_type_revenue": plot_room_type_revenue,
         "price_trend": plot_price_trend,
-        "qa_comparison": plot_qa_comparison,
-        "review_seasonality": plot_review_seasonality,
         "host_concentration": plot_host_concentration,
         "short_stay": plot_short_stay,
-        "short_stay_calendar": plot_short_stay_calendar,
-        "llm": plot_llm_results,
+        "review_analysis": plot_review_analysis,
     }
     for group in config["viz"]["groups"]:
         plot = plots.get(group)

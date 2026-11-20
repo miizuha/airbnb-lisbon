@@ -22,6 +22,7 @@ import json
 import logging
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -38,7 +39,6 @@ logger = logging.getLogger(__name__)
 
 ENV_KEY = "GEMINI_API_KEY"
 PROMPT_VERSION = "airbnb-review-analysis-v3-labels"
-DEFAULT_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_BATCH_SIZE = 50
 
 
@@ -105,12 +105,18 @@ def load_api_key() -> str:
     return key
 
 
-def create_gemini_client() -> genai.Client:
-    """Create a Google Gen AI SDK client."""
+def create_gemini_client(config: dict[str, Any] | None = None) -> genai.Client:
+    """Create a Google Gen AI SDK client with an explicit API version."""
+    llm_config = (config or {}).get("llm", {})
+    api_version = str(llm_config.get("api_version", "v1beta"))
+    timeout_ms = int(llm_config.get("timeout_ms", 120_000))
+    retry_attempts = int(llm_config.get("http_retry_attempts", 1))
     return genai.Client(
         api_key=load_api_key(),
         http_options=types.HttpOptions(
-            retry_options=types.HttpRetryOptions(attempts=1)
+            api_version=api_version,
+            timeout=timeout_ms,
+            retry_options=types.HttpRetryOptions(attempts=retry_attempts),
         ),
     )
 
@@ -164,20 +170,17 @@ def _extract_usage(response: Any) -> tuple[int, int, int]:
 
 
 def _get_prices(llm_config: dict[str, Any]) -> tuple[float, float]:
-    """Return USD per 1M tokens. Gemini 3.8 Flash Standard paid rates are
-    defaults through 2026-12-31; set explicit YAML prices for other tiers/models.
-    """
-    if ("price_input_usd_per_1m_tokens" in llm_config and
-            "price_output_usd_per_1m_tokens" in llm_config):
-        return (float(llm_config["price_input_usd_per_1m_tokens"]),
-                float(llm_config["price_output_usd_per_1m_tokens"]))
-    model = str(llm_config.get("model", DEFAULT_MODEL))
-    if model == DEFAULT_MODEL:
-        return 0.30, 2.50
-    raise ValueError(
-        f"Chưa có giá cho model {model!r}. Hãy khai báo "
-        "price_input_usd_per_1m_tokens và price_output_usd_per_1m_tokens trong YAML."
+    """Return the configured USD price per 1M tokens."""
+    required = (
+        "price_input_usd_per_1m_tokens",
+        "price_output_usd_per_1m_tokens",
     )
+    missing = [key for key in required if key not in llm_config]
+    if missing:
+        raise KeyError(
+            "Thiếu cấu hình giá LLM trong llm: " + ", ".join(missing)
+        )
+    return tuple(float(llm_config[key]) for key in required)
 
 
 def _estimate_cost(
@@ -303,7 +306,9 @@ def analyze_reviews(
     checkpointing, usage accounting, and budget control.
     """
     llm_config = config.get("llm", {})
-    model = str(llm_config.get("model", DEFAULT_MODEL))
+    model = str(llm_config["model"]).strip()
+    if not model:
+        raise ValueError("llm.model không được để trống.")
     batch_size = int(llm_config.get("batch_size", DEFAULT_BATCH_SIZE))
     max_retries = int(llm_config.get("max_retries", 3))
     retry_base_seconds = float(llm_config.get("retry_base_seconds", 2.0))
@@ -323,7 +328,7 @@ def analyze_reviews(
     ]
     if len({record["review_id"] for record in records}) != len(records):
         raise ValueError("Đầu vào có review_id trùng.")
-    client = create_gemini_client()
+    client = create_gemini_client(config)
     results: list[ReviewAnalysis] = []
 
     for offset in range(0, len(records), batch_size):
@@ -443,7 +448,7 @@ def run(
     llm_config = config.get("llm", {})
     project_config = config.get("project", {})
 
-    model = str(llm_config.get("model", DEFAULT_MODEL))
+    model = str(llm_config["model"]).strip()
     batch_size = int(llm_config.get("batch_size", DEFAULT_BATCH_SIZE))
     max_reviews = int(llm_config.get("max_reviews", 1000))
     seed = int(project_config.get("seed", 42))
@@ -560,79 +565,90 @@ def run(
             return cached
         return cached.sort_values("review_id").reset_index(drop=True)
 
-    client = create_gemini_client() if not pending.empty else None
     failed_count = 0
     stopped_by_budget = False
     new_rows: list[dict[str, Any]] = []
+    batches = [
+        pending.iloc[offset:offset + batch_size]
+        for offset in range(0, len(pending), batch_size)
+    ]
+    workers = max(1, int(llm_config.get("workers", 4)))
 
-    for offset in range(0, len(pending), batch_size):
-        batch = pending.iloc[offset:offset + batch_size]
+    def process_batch(batch: pd.DataFrame):
         records = batch[["review_id", "comments"]].to_dict(orient="records")
-        logger.info(
-            "Gửi batch %d/%d (%d review/request).",
-            offset // batch_size + 1,
-            (len(pending) + batch_size - 1) // batch_size,
-            len(batch),
+        client = create_gemini_client(config)
+        return _analyze_batch(
+            client=client,
+            reviews=records,
+            model=model,
+            max_retries=max_retries,
+            retry_base_seconds=retry_base_seconds,
         )
-        try:
-            batch_results, input_tokens, output_tokens, request_total_tokens = (
-                _analyze_batch(
-                    client=client,
-                    reviews=records,
-                    model=model,
-                    max_retries=max_retries,
-                    retry_base_seconds=retry_base_seconds,
+
+    for group_start in range(0, len(batches), workers):
+        batch_group = batches[group_start:group_start + workers]
+        logger.info(
+            "Gửi batch %d-%d/%d (%d worker).",
+            group_start + 1,
+            group_start + len(batch_group),
+            len(batches),
+            len(batch_group),
+        )
+        with ThreadPoolExecutor(max_workers=len(batch_group)) as executor:
+            futures = [executor.submit(process_batch, batch) for batch in batch_group]
+            results = []
+            try:
+                results = [future.result() for future in futures]
+            except BatchAnalysisError as exc:
+                for future in futures:
+                    future.cancel()
+                failed_count += sum(len(batch) for batch in batch_group)
+                input_tokens, output_tokens, request_total_tokens = exc.usage
+                total_input_tokens += input_tokens
+                total_output_tokens += output_tokens
+                total_tokens += request_total_tokens
+                logger.exception(
+                    "Dừng tại nhóm batch bắt đầu từ %d; các nhóm trước đã được lưu vào cache.",
+                    group_start + 1,
                 )
-            )
-        except BatchAnalysisError as exc:
-            failed_count += len(batch)
-            input_tokens, output_tokens, request_total_tokens = exc.usage
-            total_input_tokens += input_tokens
-            total_output_tokens += output_tokens
-            total_tokens += request_total_tokens
+                _write_cost_report(
+                    cost_report_file, model, len(reviews),
+                    len(completed_ids) + len(new_rows), failed_count,
+                    total_input_tokens, total_output_tokens, total_tokens,
+                    estimated_cost_usd, max_cost_usd,
+                    input_price, output_price, stopped_by_budget,
+                )
+                raise
+
+        for batch, (batch_results, input_tokens, output_tokens, request_total_tokens) in zip(
+            batch_group, results
+        ):
             estimated_cost_usd += _estimate_cost(
                 input_tokens, output_tokens, input_price, output_price
             )
-            logger.exception(
-                "Dừng tại batch %d; các batch trước đã được lưu vào cache.",
-                offset // batch_size + 1,
-            )
-            _write_cost_report(
-                cost_report_file, model, len(reviews),
-                len(completed_ids) + len(new_rows), failed_count,
-                total_input_tokens, total_output_tokens, total_tokens,
-                estimated_cost_usd, max_cost_usd,
-                input_price, output_price, stopped_by_budget,
-            )
-            raise
-
-        estimated_cost_usd += _estimate_cost(
-            input_tokens, output_tokens, input_price, output_price
-        )
-        total_input_tokens += input_tokens
-        total_output_tokens += output_tokens
-        total_tokens += request_total_tokens
-
-        for index, result in enumerate(batch_results):
-            allocated = [
-                count // len(batch_results) + int(index < count % len(batch_results))
-                for count in (input_tokens, output_tokens, request_total_tokens)
-            ]
-            row_data = result.model_dump(mode="json")
-            row_data.update({
-                "model": model,
-                "prompt_version": PROMPT_VERSION,
-                "input_hash": selected_hashes[result.review_id],
-                "input_tokens": allocated[0],
-                "output_tokens": allocated[1],
-                "total_tokens": allocated[2],
-                "usage_allocation": "batch_equal_share",
-                "cost_usd": _estimate_cost(
-                    allocated[0], allocated[1], input_price, output_price
-                ),
-                "processed_at_utc": datetime.now(timezone.utc).isoformat(),
-            })
-            new_rows.append(row_data)
+            total_input_tokens += input_tokens
+            total_output_tokens += output_tokens
+            total_tokens += request_total_tokens
+            for index, result in enumerate(batch_results):
+                allocated = [
+                    count // len(batch_results) + int(index < count % len(batch_results))
+                    for count in (input_tokens, output_tokens, request_total_tokens)
+                ]
+                row_data = result.model_dump(mode="json")
+                row_data.update({
+                    "model": model,
+                    "prompt_version": PROMPT_VERSION,
+                    "input_hash": selected_hashes[result.review_id],
+                    "input_tokens": allocated[0],
+                    "output_tokens": allocated[1],
+                    "total_tokens": allocated[2],
+                    "usage_allocation": "batch_equal_share",
+                    "cost_usd": _estimate_cost(
+                        allocated[0], allocated[1], input_price, output_price
+                    ),
+                    "processed_at_utc": datetime.now(timezone.utc).isoformat(),
+                })
+                new_rows.append(row_data)
 
         current = pd.concat([cached, pd.DataFrame(new_rows)], ignore_index=True)
         current = current.drop_duplicates(subset=["review_id"], keep="last")
@@ -642,12 +658,12 @@ def run(
             cost_report_file, model, len(reviews),
             len(completed_ids) + len(new_rows), failed_count,
             total_input_tokens, total_output_tokens, total_tokens,
-            estimated_cost_usd, max_cost_usd,
-            input_price, output_price, stopped_by_budget,
+            estimated_cost_usd, max_cost_usd, input_price, output_price,
+            stopped_by_budget,
         )
         if stopped_by_budget:
             logger.warning(
-                "Đã chạm ngân sách ước tính %.6f/%.6f USD; dừng trước batch tiếp theo.",
+                "Đã chạm ngân sách ước tính %.6f/%.6f USD; dừng trước nhóm tiếp theo.",
                 estimated_cost_usd, max_cost_usd,
             )
             break

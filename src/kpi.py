@@ -99,6 +99,19 @@ def kpi_room_type_proportion(listings: pd.DataFrame) -> dict[str, float]:
     return listings["room_type"].value_counts(normalize=True).to_dict()
 
 
+def room_type_revenue_metrics(listings: pd.DataFrame):
+    """Doanh thu ước tính 365 ngày theo loại hình, dùng median làm thước đo chính."""
+    required = {"room_type", "estimated_revenue_l365d"}
+    if not required.issubset(listings.columns):
+        return
+    revenue = pd.to_numeric(listings["estimated_revenue_l365d"], errors="coerce")
+    data = listings.loc[revenue.notna(), ["room_type"]].copy()
+    data["revenue"] = revenue.loc[data.index]
+    for room_type, group in data.groupby("room_type", dropna=False):
+        label = "Unknown" if pd.isna(room_type) else str(room_type)
+        yield label, float(group["revenue"].median())
+
+
 def valid_minimum_nights(values: pd.Series) -> pd.Series:
     nights = pd.to_numeric(values, errors="coerce")
     return nights.where(nights.between(1, 365) & nights.mod(1).eq(0))
@@ -276,7 +289,7 @@ def run(config: dict[str, Any]) -> None:
         listing_rules = load_kpi_decisions(qa_report, city, snapshot, "listings.csv.gz")
         raw_listings = _read_for_comparison(
             folder / "listings.csv.gz", listing_rules,
-            ["id", "price", "room_type", "minimum_nights", "host_id", "neighbourhood_cleansed"],
+            ["id", "price", "room_type", "minimum_nights", "host_id", "neighbourhood_cleansed", "estimated_revenue_l365d"],
         )
         # Giá thiếu hoặc ngoại lai chỉ ảnh hưởng KPI cần cột giá.
         listings = filter_for_kpi(raw_listings, [r for r in listing_rules if r.rule != "price_range"])
@@ -321,6 +334,8 @@ def run(config: dict[str, Any]) -> None:
 
         for room, share in kpi_room_type_proportion(listings).items():
             rows.append((city, snapshot, "room_type_proportion", room, share))
+        for room, revenue in room_type_revenue_metrics(listings):
+            rows.append((city, snapshot, "estimated_revenue_by_room_type", room, revenue))
         areas = priced.loc[after_prices.index, "neighbourhood_cleansed"]
         for area, prices in after_prices.groupby(areas):
             rows.append((city, snapshot, "median_price_by_area", area, prices.median()))
@@ -334,25 +349,34 @@ def run(config: dict[str, Any]) -> None:
             rows.append((city, snapshot, "review_activity", month, count))
         start_year = analysis.get("review_seasonality_start_year")
         if snapshot == snapshots[-1] and priced_cohort and start_year is not None:
-            rows.extend((city, snapshot, *metric) for metric in review_seasonality_metrics(
-                reviews, priced_cohort, snapshot, start_year,
-            ))
+            seasonality = review_seasonality_metrics(reviews, priced_cohort, snapshot, start_year)
+            for metric, group, value in seasonality:
+                if metric == "review_seasonality_apr_may_ratio":
+                    rows.append((city, snapshot, "review_seasonality_ratio", group, value))
         del reviews
 
-    if len(snapshots) >= 2:
-        first, last = policy_endpoints[snapshots[0]], policy_endpoints[snapshots[-1]]
-        rows.extend((city, snapshots[-1], *metric) for metric in paired_policy_metrics(first, last))
-        window = analysis.get("short_stay_calendar_window")
-        if window:
-            rows.extend((city, snapshots[-1], *metric) for metric in calendar_policy_metrics(
-                first, last, raw_dir / city, snapshots, qa_report, window,
-            ))
+    # Các phép ghép listing vẫn được dùng để kiểm tra luận điểm trong code và báo cáo QA,
+    # nhưng không xuất thành KPI riêng để bảng KPI giữ được 8 nhóm chỉ số chính.
 
-    for snapshot, growth in kpi_listing_growth(listings_by_snapshot).items():
-        rows.append((city, snapshot, "listing_growth", "", growth))
-
-    out_dir.mkdir(parents=True, exist_ok=True)
+    # Chỉ giữ 8 nhóm KPI phục vụ báo cáo. Các số đếm thành phần được gắn vào
+    # cùng nhóm host_concentration để vẫn kiểm tra được mẫu số khi đọc bảng.
     result = pd.DataFrame(rows, columns=["city", "snapshot", "kpi", "group", "value"])
+    host_metric_names = {
+        "host_share_by_size": "host_share",
+        "listing_share_by_host_size": "listing_share",
+        "host_count_by_size": "host_count",
+        "listing_count_by_host_size": "listing_count",
+    }
+    host_mask = result["kpi"].isin(host_metric_names)
+    result.loc[host_mask, "group"] = (
+        result.loc[host_mask, "kpi"].map(host_metric_names).astype(str)
+        + ":" + result.loc[host_mask, "group"].astype(str)
+    )
+    result.loc[host_mask, "kpi"] = "host_concentration"
+    keep = {"median_price", "listing_count", "occupancy_rate", "short_stay_share",
+            "host_concentration", "room_type_proportion", "review_seasonality_ratio",
+            "estimated_revenue_by_room_type"}
+    result = result.loc[result["kpi"].isin(keep)].copy()
     result.to_csv(out_dir / f"kpi_{city}.csv", index=False)
     reports_dir.mkdir(parents=True, exist_ok=True)
     audit = pd.DataFrame(comparison, columns=[

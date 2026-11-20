@@ -70,54 +70,38 @@ kpi:
   short_stay_calendar_window:
     start: "2026-07-02"
     days: 60
-  # Danh mục KPI xuất trong bảng thị trường
+  # 8 nhóm KPI chính dùng trong báo cáo. Các chỉ số phụ phục vụ kiểm tra
+  # được giữ trong code hoặc báo cáo QA, không xuất thành KPI riêng.
   metrics:
     - name: "median_price"
-      description: "Giá trung vị mỗi đêm theo snapshot"
-    - name: "avg_price"
-      description: "Giá trung bình mỗi đêm theo snapshot"
-    - name: "price_p75"
-      description: "Phân vị 75 của giá mỗi đêm sau QA"
-    - name: "price_p90"
-      description: "Phân vị 90 của giá mỗi đêm sau QA"
-    - name: "price_iqr"
-      description: "Khoảng tứ phân vị giá P75 trừ P25"
-    - name: "price_index_vs_first_snapshot"
-      description: "Giá trung vị so với snapshot đầu tiên, lấy mốc gốc bằng 100"
+      description: "Giá trung vị mỗi đêm sau QA theo snapshot"
     - name: "listing_count"
-      description: "Số ID listing duy nhất, gồm listing thiếu giá"
-    - name: "priced_listing_count"
-      description: "Số ID listing có giá hợp lệ sau QA"
-    - name: "room_type_proportion"
-      description: "Tỷ lệ loại phòng (Entire home/apt, Private room, Shared room) theo snapshot"
+      description: "Số listing duy nhất quan sát được theo snapshot"
     - name: "occupancy_rate"
-      description: "Tỷ lệ đêm không sẵn sàng trong cửa sổ 90 ngày từ calendar"
-    - name: "listing_growth"
-      description: "Tăng trưởng số listing giữa các snapshot"
-    - name: "review_activity"
-      description: "Số review mới theo tháng"
-    - name: "review_seasonality_monthly_count"
-      description: "Review theo tháng đầy đủ trong nhóm listing cố định, kèm số listing và so sánh tháng 4–5 với tháng 1–2"
+      description: "Tỷ lệ đêm không sẵn sàng trong cửa sổ 90 ngày, dùng như proxy"
     - name: "short_stay_share"
-      description: "Tỷ lệ listing có minimum_nights 1–2 trên listing có giá trị nguyên 1–365, kèm tử số và mẫu số"
-    - name: "host_share_by_size"
-      description: "Tỷ lệ host theo số listing (1, 2–4, 5+), kèm số host"
-    - name: "listing_share_by_host_size"
-      description: "Tỷ lệ và số listing theo nhóm quy mô của host có ID"
-    - name: "minimum_nights_paired_change_count"
-      description: "Số listing giảm, giữ nguyên, tăng mức tối thiểu khi ghép hai mốc theo ID và loại phòng"
-    - name: "short_stay_paired_host_share_first"
-      description: "Tỷ lệ 1–2 đêm ở mốc đầu trên các listing giữ nguyên host, loại phòng và nhóm quy mô"
-    - name: "short_stay_paired_host_share_last"
-      description: "Tỷ lệ 1–2 đêm ở mốc cuối trên cùng nhóm listing đã ghép"
-    - name: "short_stay_calendar_days_avg"
-      description: "Số ngày đến trung bình có mức tối thiểu 1–2 đêm, kèm số listing ghép được và chiều thay đổi"
+      description: "Tỷ lệ listing công bố minimum_nights từ 1 đến 2 đêm"
+    - name: "host_concentration"
+      description: "Tỷ trọng host, listing và số lượng theo nhóm quy mô host"
+    - name: "room_type_proportion"
+      description: "Cơ cấu nguồn cung theo loại hình chỗ ở"
+    - name: "review_seasonality_ratio"
+      description: "Tỷ số review tháng 4–5 so với tháng 1–2 trong cùng năm"
+    - name: "estimated_revenue_by_room_type"
+      description: "Doanh thu ước tính trung vị trong 365 ngày theo loại hình"
 
 llm:
   # TODO: Điền model Gemini nhóm đăng ký dùng (ví dụ gemini-2.0-flash)
   model: "gemini-3.5-flash-lite"
+  # JSON response schema dùng API v1beta.
+  api_version: "v1beta"
+  timeout_ms: 60000
+  http_retry_attempts: 1
   # Số review gửi LLM mỗi lần gọi (batch) — TODO: tinh chỉnh để tiết kiệm chi phí
   batch_size: 50
+  workers: 1
+  max_retries: 5
+  retry_base_seconds: 5.0
   # Chạy toàn bộ 2.500 review, bao gồm đủ 100 review đã gán nhãn tay
   max_reviews: 2500
   # Đường dẫn cache để chạy lại không tốn phí
@@ -143,17 +127,11 @@ evaluate:
   metrics: ["accuracy", "precision", "recall", "f1"]
 
 viz:
-  # Bật/tắt từng nhóm hình bằng cách thêm/xoá tên trong danh sách
+  # Bốn hình chính tương ứng với bốn luận điểm định lượng của báo cáo.
   groups:
-    - "qa_comparison"   # Giá và occupancy trước/sau quyết định QA
-    - "price_trend"     # Phân vị, IQR và chỉ số giá theo snapshot
-    - "review_seasonality"  # Nhóm listing cố định, chỉ các tháng đầy đủ
-    - "host_concentration"  # Tỷ trọng host và listing theo quy mô host
-    - "short_stay"          # Xu hướng chung và cùng listing trong từng nhóm host
-    - "short_stay_calendar" # Quy định số đêm tối thiểu trên cùng ngày nhận phòng
-    - "llm"                # Chỉ vẽ khi có kết quả từ model và prompt hiện tại
-    # Hình phụ dùng khi cần phân tích thêm:
-    # - "spatial"
-    # - "room_type_proportion"
-    # - "monthly_reviews"
-    # - "price_by_room_type"
+    - "price_trend"
+    - "short_stay"
+    - "host_concentration"
+    - "room_type_revenue"
+    - "spatial_price"
+    - "review_analysis"
