@@ -49,7 +49,7 @@ airbnb_lexicon: dict[str, float] = {
     "issue": 0.0,  # không issue gì cả, mang tính trung lập
 }
 
-# Ngưỡng tín hiệu tối thiểu cho pos/neg và ngưỡng compound.
+# Ngưỡng tín hiệu tối thiểu để nhận diện mixed.
 _DEFAULT_THRESHOLD: float = 0.05
 
 
@@ -69,13 +69,14 @@ def classify_review(
     text: str,
     lexicon: dict[str, float] | None = None,
     threshold: float = _DEFAULT_THRESHOLD,
-) -> str | None:
-    """Phân loại pos/mixed/neg; None nghĩa là chưa đủ tín hiệu để phân loại.
+) -> str:
+    """Phân loại review thành đúng một trong ba nhãn pos/mixed/neg.
 
     mixed yêu cầu cả tỷ trọng tín hiệu pos và neg của VADER đạt threshold.
-    Các review còn lại dùng dấu compound nếu |compound| >= threshold.
-    Điểm gần 0 hoặc không có tín hiệu cảm xúc không tự động trở thành mixed.
-    Đây là heuristic từ điển, không bảo đảm hiểu đúng mọi lời khen/chê.
+    Các review còn lại dùng dấu compound để chọn pos hoặc neg. Khi compound
+    bằng 0, baseline chọn pos theo tie-break cố định để không tạo nhãn thứ tư
+    hoặc giá trị thiếu. Đây là heuristic từ điển, không bảo đảm hiểu đúng mọi
+    lời khen/chê.
 
     Args:
         text: Nội dung review.
@@ -83,20 +84,16 @@ def classify_review(
         threshold: Ngưỡng tín hiệu trong (0, 1]. Mặc định 0.05.
 
     Returns:
-        Nhãn "pos" / "mixed" / "neg", hoặc None (abstain).
+        Một trong ba nhãn "pos" / "mixed" / "neg".
     """
     if not 0 < threshold <= 1:
         raise ValueError("threshold phải nằm trong (0, 1].")
-    if not text or not text.strip():
-        return None
     analyzer = _get_analyzer(tuple(sorted((lexicon or {}).items())))
     scores = analyzer.polarity_scores(text)
     if scores["pos"] >= threshold and scores["neg"] >= threshold:
         return Sentiment.MIXED.value
     compound = scores["compound"]
-    if abs(compound) < threshold:
-        return None
-    if compound > 0:
+    if compound >= 0:
         return Sentiment.POSITIVE.value
     return Sentiment.NEGATIVE.value
 
