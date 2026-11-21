@@ -257,13 +257,15 @@ def _read_for_comparison(
 
 
 def _compare_occupancy(
-    path: Path, decisions: list[QAResult],
+    path: Path, decisions: list[QAResult], reference_ids: set[str] | None = None,
 ) -> tuple[tuple[float, int], tuple[float, int]]:
-    calendar = _read_for_comparison(path, decisions, ["listing_id", "date", "available"])
+    calendar = _read_for_comparison(
+        path, decisions, ["listing_id", "date", "available", "minimum_nights", "maximum_nights", "price"]
+    )
     before = occupancy_summary(calendar)
     if not any(not r.passed and r.decision == EXCLUDE_FROM_KPI for r in decisions):
         return before, before
-    return before, occupancy_summary(filter_for_kpi(calendar, decisions))
+    return before, occupancy_summary(filter_for_kpi(calendar, decisions, reference_ids=reference_ids))
 
 
 def run(config: dict[str, Any]) -> None:
@@ -289,8 +291,14 @@ def run(config: dict[str, Any]) -> None:
         listing_rules = load_kpi_decisions(qa_report, city, snapshot, "listings.csv.gz")
         raw_listings = _read_for_comparison(
             folder / "listings.csv.gz", listing_rules,
-            ["id", "price", "room_type", "minimum_nights", "host_id", "neighbourhood_cleansed", "estimated_revenue_l365d"],
+            [
+                "id", "price", "room_type", "minimum_nights", "maximum_nights",
+                "accommodates", "bedrooms", "beds", "latitude", "longitude",
+                "review_scores_rating", "number_of_reviews", "first_review", "last_review",
+                "host_id", "neighbourhood_cleansed", "estimated_revenue_l365d",
+            ],
         )
+        reference_ids = set(raw_listings["id"].dropna().astype(str).str.strip())
         # Giá thiếu hoặc ngoại lai chỉ ảnh hưởng KPI cần cột giá.
         listings = filter_for_kpi(raw_listings, [r for r in listing_rules if r.rule != "price_range"])
         priced = filter_for_kpi(raw_listings, listing_rules, price_factor)
@@ -320,6 +328,7 @@ def run(config: dict[str, Any]) -> None:
         occupancy_before, occupancy_after = _compare_occupancy(
             folder / "calendar.csv.gz",
             load_kpi_decisions(qa_report, city, snapshot, "calendar.csv.gz"),
+            reference_ids,
         )
         summary["occupancy_rate"] = occupancy_after[0]
         rows.extend((city, snapshot, kpi, "", value) for kpi, value in summary.items())
@@ -344,6 +353,7 @@ def run(config: dict[str, Any]) -> None:
             folder / "reviews.csv.gz",
             load_kpi_decisions(qa_report, city, snapshot, "reviews.csv.gz"),
             ["id", "listing_id", "reviewer_id", "date", "comments"],
+            reference_ids=reference_ids,
         )
         for month, count in kpi_review_activity(reviews).items():
             rows.append((city, snapshot, "review_activity", month, count))
@@ -373,10 +383,11 @@ def run(config: dict[str, Any]) -> None:
         + ":" + result.loc[host_mask, "group"].astype(str)
     )
     result.loc[host_mask, "kpi"] = "host_concentration"
-    keep = {"median_price", "listing_count", "occupancy_rate", "short_stay_share",
+    keep = {"median_price", "avg_price", "listing_count", "occupancy_rate", "review_activity", "short_stay_share",
             "host_concentration", "room_type_proportion", "review_seasonality_ratio",
             "estimated_revenue_by_room_type"}
     result = result.loc[result["kpi"].isin(keep)].copy()
+    out_dir.mkdir(parents=True, exist_ok=True)
     result.to_csv(out_dir / f"kpi_{city}.csv", index=False)
     reports_dir.mkdir(parents=True, exist_ok=True)
     audit = pd.DataFrame(comparison, columns=[

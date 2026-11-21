@@ -45,24 +45,55 @@ qa:
   # còn lại vẫn phân tích toàn bộ dữ liệu ban đầu.
   # TODO: Bổ sung/điều chỉnh các luật QA (rule-based) theo yêu cầu môn học
   rules:
-    - "row_count"                    # Số dòng mỗi bảng > 0 và ổn định giữa các snapshot
-    - "id_uniqueness"                # id không trùng trong listings / reviews
-    - "price_range"                  # Giá hợp lệ (0 < price, không âm, không quá lớn bất thường)
-    - "missing_columns"              # Các cột bắt buộc không bị thiếu
-    - "duplicate_reviews"            # review_id không trùng
-    - "calendar_unique_listing_date" # Cặp (listing_id, date) trong calendar phải duy nhất
-  # Quyết định áp dụng khi luật FAIL; luật PASS luôn được giữ.
-  # row_count là cảnh báo cấp snapshot nên giữ; các luật còn lại loại dòng lỗi.
-  # Chỉ lọc bản sao dùng cho KPI, không sửa data/raw.
+    - "row_count"
+    - "id_uniqueness"
+    - "price_range"
+    - "missing_columns"
+    - "neighbourhood_not_blank"
+    - "room_type_valid"
+    - "minimum_nights_valid"
+    - "maximum_nights_valid"
+    - "nights_range_consistent"
+    - "accommodates_valid"
+    - "bedrooms_nonnegative"
+    - "beds_nonnegative"
+    - "latitude_valid"
+    - "longitude_valid"
+    - "review_scores_rating_valid"
+    - "number_of_reviews_valid"
+    - "review_dates_consistent"
+    - "calendar_listing_id_not_blank"
+    - "calendar_date_valid"
+    - "calendar_available_valid"
+    - "calendar_price_valid"
+    - "calendar_nights_consistent"
+    - "calendar_date_coverage"
+    - "review_listing_id_not_blank"
+    - "review_date_valid"
+    - "review_date_not_future"
+    - "reviewer_id_not_blank"
+    - "review_comments_completeness"
+    - "listing_reference_exists"
+    - "duplicate_reviews"
+    - "calendar_unique_listing_date"
   price_factor: 10.0
+  allowed_room_types: ["Entire home/apt", "Private room", "Shared room", "Hotel room"]
+  minimum_nights_max: null
+  maximum_nights_max: null
+  review_score_max: 100
+  calendar_min_days: 365
+  max_comment_missing_rate: 0.10
+  # Quyết định áp dụng khi luật FAIL; luật PASS luôn được giữ.
   decisions:
     row_count: "giữ"
     id_uniqueness: "loại khỏi KPI"
     price_range: "loại khỏi KPI"
-    missing_columns: "loại khỏi KPI"  # Thiếu cột bắt buộc: loại cả bảng
-    duplicate_reviews: "loại khỏi KPI"  # Giữ lần xuất hiện đầu tiên
+    missing_columns: "loại khỏi KPI"
+    duplicate_reviews: "loại khỏi KPI"
     calendar_unique_listing_date: "loại khỏi KPI"
-    file_readable: "loại khỏi KPI"
+    calendar_date_coverage: "loại khỏi KPI"
+    listing_reference_exists: "loại khỏi KPI"
+
 
 kpi:
   review_seasonality_start_year: 2024

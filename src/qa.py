@@ -14,13 +14,12 @@ Nguyên tắc quan trọng: dữ liệu gốc không bị sửa. Các hàm ``mar
 ``filter_for_kpi`` chỉ tạo bản sao phục vụ KPI; chúng đánh dấu/loại các dòng
 theo cột ``decision`` trong báo cáo QA.
 
-Các luật QA:
-    - row_count                  : số dòng > 0; giảm quá ngưỡng so với snapshot trước thì cảnh báo
-    - id_uniqueness              : id trong listings / reviews không trùng, không rỗng
-    - price_range                : price > 0, không quá ngưỡng (99th percentile x hệ số)
-    - missing_columns            : các cột bắt buộc phải tồn tại
-    - duplicate_reviews          : review trùng id hoặc trùng nội dung
-    - calendar_unique_listing_date : cặp (listing_id, date) trong calendar phải duy nhất
+Các luật QA được nhóm theo bảng. Listings gồm kiểm tra khu vực, loại phòng,
+minimum/maximum nights, sức chứa, phòng ngủ/giường, tọa độ, điểm đánh giá,
+số review và thứ tự first/last review. Calendar gồm khóa listing, ngày,
+available, giá nếu có, khoảng min/max nights, độ phủ ngày và khóa duy nhất.
+Reviews gồm khóa listing, ngày, reviewer, nội dung, ngày tương lai và bản ghi trùng. Luật liên bảng kiểm tra listing_id trong calendar/reviews có tồn tại
+trong listings cùng snapshot hay không.
 
 Lưu ý: dùng `neighbourhood_cleansed` thay vì `neighbourhood`; đọc id bằng
 dtype=str để pandas không làm tròn số nguyên lớn.
@@ -30,6 +29,9 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import re
+import sqlite3
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -55,13 +57,29 @@ VALID_DECISIONS = frozenset({KEEP, EXCLUDE_FROM_KPI})
 DEFAULT_DECISIONS = {"row_count": KEEP}
 
 ALL_RULES = (
-    "row_count",
-    "id_uniqueness",
-    "price_range",
-    "missing_columns",
-    "duplicate_reviews",
-    "calendar_unique_listing_date",
+    # Quy tắc chung
+    "row_count", "id_uniqueness", "price_range", "missing_columns",
+    # listings
+    "neighbourhood_not_blank", "room_type_valid", "minimum_nights_valid",
+    "maximum_nights_valid", "nights_range_consistent", "accommodates_valid",
+    "bedrooms_nonnegative", "beds_nonnegative", "latitude_valid",
+    "longitude_valid", "review_scores_rating_valid", "number_of_reviews_valid",
+    "review_dates_consistent",
+    # calendar
+    "calendar_listing_id_not_blank", "calendar_date_valid",
+    "calendar_available_valid", "calendar_price_valid",
+    "calendar_nights_consistent", "calendar_date_coverage",
+    # reviews
+    "review_listing_id_not_blank", "review_date_valid", "review_date_not_future",
+    "reviewer_id_not_blank", "review_comments_completeness",
+    # liên bảng
+    "listing_reference_exists",
+    "duplicate_reviews", "calendar_unique_listing_date",
 )
+
+DEFAULT_ROOM_TYPES = frozenset({
+    "Entire home/apt", "Private room", "Shared room", "Hotel room",
+})
 _CALENDAR_CHUNK = 2_000_000  # số dòng mỗi lần đọc khi đếm dòng calendar
 
 
@@ -134,10 +152,16 @@ def resolve_decision(
     return dataclasses.replace(result, decision=decision)
 
 
+def blank_violation_mask(values: pd.Series) -> pd.Series:
+    """Đánh dấu giá trị rỗng, kể cả chuỗi chỉ có khoảng trắng."""
+    normalized = values.astype("string").str.strip()
+    return normalized.isna() | normalized.eq("").fillna(False)
+
+
 def id_violation_mask(ids: pd.Series) -> pd.Series:
     """Đánh dấu ID trống và các lần xuất hiện trùng sau bản ghi đầu tiên."""
     normalized = ids.astype("string").str.strip()
-    return normalized.isna() | normalized.eq("").fillna(False) | normalized.duplicated()
+    return blank_violation_mask(normalized) | normalized.duplicated()
 
 
 def parse_price(prices: pd.Series) -> pd.Series:
@@ -166,7 +190,7 @@ def duplicate_review_mask(df: pd.DataFrame) -> pd.Series:
     # Thiếu nội dung thì không được suy ra review trùng chỉ từ listing/date.
     if "comments" not in df.columns:
         raise ValueError("Cần cột comments để kiểm tra duplicate_reviews")
-    return df["id"].duplicated() | df.duplicated(subset=content_cols)
+    return id_violation_mask(df["id"]) | df.duplicated(subset=content_cols)
 
 
 def calendar_duplicate_mask(df: pd.DataFrame) -> pd.Series:
@@ -174,10 +198,49 @@ def calendar_duplicate_mask(df: pd.DataFrame) -> pd.Series:
     return df.duplicated(subset=["listing_id", "date"])
 
 
+def _rule_threshold(result: QAResult, default: str) -> float:
+    """Lấy tỷ lệ ngưỡng từ details khi cần tái áp dụng quyết định."""
+    match = re.search(r"ngưỡng=([0-9.]+)%", result.details)
+    if match:
+        return float(match.group(1)) / 100
+    return float(default)
+
+
+def _listing_rule_mask(df: pd.DataFrame, rule: str) -> pd.Series:
+    column, minimum, maximum, integer, nullable = {
+        "room_type_valid": ("room_type", None, None, False, False),
+        "minimum_nights_valid": ("minimum_nights", 1, None, True, False),
+        "maximum_nights_valid": ("maximum_nights", 1, None, True, False),
+        "accommodates_valid": ("accommodates", 1, None, True, False),
+        "bedrooms_nonnegative": ("bedrooms", 0, None, False, True),
+        "beds_nonnegative": ("beds", 0, None, False, True),
+        "latitude_valid": ("latitude", -90, 90, False, False),
+        "longitude_valid": ("longitude", -180, 180, False, False),
+        "review_scores_rating_valid": ("review_scores_rating", 0, 100, False, True),
+        "number_of_reviews_valid": ("number_of_reviews", 0, None, True, False),
+    }[rule]
+    if column not in df.columns:
+        return pd.Series(False, index=df.index)
+    if rule == "room_type_valid":
+        values = df[column].astype("string").str.strip()
+        return blank_violation_mask(values) | ~values.isin(DEFAULT_ROOM_TYPES)
+    values = pd.to_numeric(df[column], errors="coerce")
+    nonblank = df[column].astype("string").str.strip().ne("").fillna(False)
+    invalid = values.isna() & (nonblank | (not nullable))
+    if minimum is not None:
+        invalid |= values.notna() & values.lt(minimum)
+    if maximum is not None:
+        invalid |= values.notna() & values.gt(maximum)
+    if integer:
+        invalid |= values.notna() & values.mod(1).ne(0)
+    return invalid
+
+
 def _kpi_exclusion_mask(
     df: pd.DataFrame,
     results: list[QAResult],
     price_factor: float = 10.0,
+    reference_ids: set[str] | None = None,
 ) -> pd.Series:
     """Tính mặt nạ loại dòng dựa trên kết quả QA của MỘT bảng.
 
@@ -200,16 +263,72 @@ def _kpi_exclusion_mask(
         if result.rule in {"file_readable", "missing_columns", "row_count"}:
             excluded[:] = True
             break
-        if result.rule == "id_uniqueness":
+        if result.rule == "id_uniqueness" and "id" in df.columns:
             mask = id_violation_mask(df["id"])
-        elif result.rule == "price_range":
+        elif result.rule == "price_range" and "price" in df.columns:
             mask = price_violation_mask(df["price"], price_factor)
-        elif result.rule == "duplicate_reviews":
+        elif result.rule == "duplicate_reviews" and {"id", "comments"}.issubset(df.columns):
             mask = duplicate_review_mask(df)
-        elif result.rule == "calendar_unique_listing_date":
+        elif result.rule == "calendar_unique_listing_date" and {"listing_id", "date"}.issubset(df.columns):
             mask = calendar_duplicate_mask(df)
+        elif result.rule in {
+            "neighbourhood_not_blank", "review_listing_id_not_blank",
+            "calendar_listing_id_not_blank", "reviewer_id_not_blank",
+        }:
+            column = {
+                "neighbourhood_not_blank": "neighbourhood_cleansed",
+                "review_listing_id_not_blank": "listing_id",
+                "calendar_listing_id_not_blank": "listing_id",
+                "reviewer_id_not_blank": "reviewer_id",
+            }[result.rule]
+            mask = blank_violation_mask(df[column]) if column in df.columns else pd.Series(False, index=df.index)
+        elif result.rule in {
+            "room_type_valid", "minimum_nights_valid", "maximum_nights_valid",
+            "accommodates_valid", "bedrooms_nonnegative", "beds_nonnegative",
+            "latitude_valid", "longitude_valid", "review_scores_rating_valid",
+            "number_of_reviews_valid",
+        }:
+            mask = _listing_rule_mask(df, result.rule)
+        elif result.rule in {
+            "nights_range_consistent", "calendar_nights_consistent",
+        } and {"minimum_nights", "maximum_nights"}.issubset(df.columns):
+            minimum = pd.to_numeric(df["minimum_nights"], errors="coerce")
+            maximum = pd.to_numeric(df["maximum_nights"], errors="coerce")
+            mask = minimum.isna() | maximum.isna() | minimum.gt(maximum) | minimum.lt(1) | maximum.lt(1)
+        elif result.rule in {"calendar_date_valid", "review_date_valid"} and "date" in df.columns:
+            parsed = pd.to_datetime(df["date"], errors="coerce")
+            mask = blank_violation_mask(df["date"]) | parsed.isna()
+        elif result.rule == "review_date_not_future" and "date" in df.columns:
+            parsed = pd.to_datetime(df["date"], errors="coerce")
+            mask = parsed.notna() & parsed.gt(pd.Timestamp(result.snapshot))
+        elif result.rule == "calendar_available_valid" and "available" in df.columns:
+            values = df["available"].astype("string").str.strip().str.lower()
+            mask = blank_violation_mask(values) | ~values.isin({"t", "f", "true", "false"})
+        elif result.rule == "calendar_price_valid" and "price" in df.columns:
+            values = parse_price(df["price"])
+            mask = values.isna() | values.lt(0)
+        elif result.rule == "review_dates_consistent" and {"first_review", "last_review"}.issubset(df.columns):
+            first = pd.to_datetime(df["first_review"], errors="coerce")
+            last = pd.to_datetime(df["last_review"], errors="coerce")
+            mask = first.notna() & last.notna() & first.gt(last)
+        elif result.rule == "review_comments_completeness" and "comments" in df.columns:
+            missing = blank_violation_mask(df["comments"])
+            threshold = _rule_threshold(result, "0.10")
+            mask = pd.Series(False, index=df.index) if missing.mean() <= threshold else missing
+        elif result.rule == "calendar_date_coverage" and {"listing_id", "date"}.issubset(df.columns):
+            dates = pd.to_datetime(df["date"], errors="coerce")
+            valid_rows = df["listing_id"].notna() & dates.notna()
+            counts = df.loc[valid_rows].assign(_date=dates.loc[valid_rows]).groupby("listing_id")["_date"].nunique()
+            threshold_match = re.search(r"thiếu (\d+) ngày", result.details)
+            minimum_days = int(threshold_match.group(1)) if threshold_match else 365
+            incomplete_ids = set(counts[counts.lt(minimum_days)].index.astype(str))
+            mask = df["listing_id"].astype("string").isin(incomplete_ids)
+        elif result.rule == "listing_reference_exists" and "listing_id" in df.columns:
+            valid_ids = reference_ids or set()
+            mask = ~df["listing_id"].astype("string").isin(valid_ids) if valid_ids else pd.Series(False, index=df.index)
         else:
-            raise ValueError(f"Chưa có hàm xử lý luật {result.rule!r}")
+            # Luật đã được ghi là bỏ qua vì thiếu cột. Không loại dòng.
+            mask = pd.Series(False, index=df.index)
         excluded |= mask
     return excluded
 
@@ -218,9 +337,10 @@ def mark_for_kpi(
     df: pd.DataFrame,
     results: list[QAResult],
     price_factor: float = 10.0,
+    reference_ids: set[str] | None = None,
 ) -> pd.DataFrame:
     """Trả về bản sao có cột decision cho từng dòng; không sửa đầu vào."""
-    excluded = _kpi_exclusion_mask(df, results, price_factor)
+    excluded = _kpi_exclusion_mask(df, results, price_factor, reference_ids)
     marked = df.copy()
     # Categorical giúp cột quyết định không chiếm quá nhiều RAM với calendar.
     marked["decision"] = pd.Categorical.from_codes(
@@ -233,9 +353,10 @@ def filter_for_kpi(
     df: pd.DataFrame,
     results: list[QAResult],
     price_factor: float = 10.0,
+    reference_ids: set[str] | None = None,
 ) -> pd.DataFrame:
     """Trả về bản sao các dòng được giữ, bảo toàn cột và dữ liệu gốc."""
-    excluded = _kpi_exclusion_mask(df, results, price_factor)
+    excluded = _kpi_exclusion_mask(df, results, price_factor, reference_ids)
     return df.loc[~excluded].copy()
 
 
@@ -270,6 +391,7 @@ def load_for_kpi(
     results: list[QAResult],
     columns: list[str],
     price_factor: float = 10.0,
+    reference_ids: set[str] | None = None,
 ) -> pd.DataFrame:
     """Đọc và lọc một bảng raw; bảng bị loại trả về khung rỗng đúng cột.
 
@@ -286,7 +408,7 @@ def load_for_kpi(
         logger.warning("Loại cả bảng khỏi KPI theo quyết định QA: %s", path)
         return pd.DataFrame(columns=columns)
     df = read_kpi_input(path, columns)
-    filtered = filter_for_kpi(df, results, price_factor)
+    filtered = filter_for_kpi(df, results, price_factor, reference_ids)
     logger.info("QA → KPI %s: giữ %d/%d dòng", path, len(filtered), len(df))
     return filtered
 
@@ -392,6 +514,303 @@ def check_price_range(
     )
 
 
+
+def _skipped_result(rule: str, table: str, snapshot: str, column: str) -> QAResult:
+    """Kết quả rõ ràng khi nguồn không có cột tùy chọn của một luật."""
+    return QAResult(rule, table, snapshot, True, 0, f"Bỏ qua: thiếu cột {column}")
+
+
+def _series_or_skip(
+    df: pd.DataFrame, column: str, rule: str, snapshot: str, table: str,
+) -> tuple[pd.Series | None, QAResult | None]:
+    if column not in df.columns:
+        return None, _skipped_result(rule, table, snapshot, column)
+    return df[column], None
+
+
+def _check_numeric_column(
+    df: pd.DataFrame,
+    column: str,
+    rule: str,
+    snapshot: str,
+    table: str,
+    *,
+    minimum: float | None = None,
+    maximum: float | None = None,
+    integer: bool = False,
+    nullable: bool = True,
+) -> QAResult:
+    series, skipped = _series_or_skip(df, column, rule, snapshot, table)
+    if skipped:
+        return skipped
+    numeric = pd.to_numeric(series, errors="coerce")
+    nonblank = series.astype("string").str.strip().ne("").fillna(False)
+    invalid = numeric.isna() & (nonblank | (not nullable))
+    if minimum is not None:
+        invalid |= numeric.notna() & numeric.lt(minimum)
+    if maximum is not None:
+        invalid |= numeric.notna() & numeric.gt(maximum)
+    if integer:
+        invalid |= numeric.notna() & numeric.mod(1).ne(0)
+    return QAResult(rule, table, snapshot, not bool(invalid.any()), int(invalid.sum()),
+                    f"{column} vi phạm={int(invalid.sum())}")
+
+
+def check_neighbourhood_not_blank(df: pd.DataFrame, snapshot: str, table: str) -> QAResult:
+    series, skipped = _series_or_skip(df, "neighbourhood_cleansed", "neighbourhood_not_blank", snapshot, table)
+    if skipped:
+        return skipped
+    invalid = series.isna() | series.astype("string").str.strip().eq("")
+    return QAResult("neighbourhood_not_blank", table, snapshot, not bool(invalid.any()), int(invalid.sum()),
+                    f"rỗng={int(invalid.sum())}")
+
+
+def check_room_type_valid(
+    df: pd.DataFrame, snapshot: str, table: str,
+    allowed: set[str] | None = None,
+) -> QAResult:
+    series, skipped = _series_or_skip(df, "room_type", "room_type_valid", snapshot, table)
+    if skipped:
+        return skipped
+    accepted = set(allowed or DEFAULT_ROOM_TYPES)
+    values = series.astype("string").str.strip()
+    invalid = values.isna() | values.eq("") | ~values.isin(accepted)
+    return QAResult("room_type_valid", table, snapshot, not bool(invalid.any()), int(invalid.sum()),
+                    f"giá trị hợp lệ={sorted(accepted)}, vi phạm={int(invalid.sum())}")
+
+
+def check_minimum_nights_valid(df: pd.DataFrame, snapshot: str, table: str,
+                               maximum: int | None = None) -> QAResult:
+    return _check_numeric_column(df, "minimum_nights", "minimum_nights_valid", snapshot, table,
+                                 minimum=1, maximum=maximum, integer=True, nullable=False)
+
+
+def check_maximum_nights_valid(df: pd.DataFrame, snapshot: str, table: str,
+                               maximum: int | None = None) -> QAResult:
+    return _check_numeric_column(df, "maximum_nights", "maximum_nights_valid", snapshot, table,
+                                 minimum=1, maximum=maximum, integer=True, nullable=False)
+
+
+def check_nights_range_consistent(df: pd.DataFrame, snapshot: str, table: str) -> QAResult:
+    if not {"minimum_nights", "maximum_nights"}.issubset(df.columns):
+        missing = sorted({"minimum_nights", "maximum_nights"} - set(df.columns))
+        return _skipped_result("nights_range_consistent", table, snapshot, ", ".join(missing))
+    minimum = pd.to_numeric(df["minimum_nights"], errors="coerce")
+    maximum = pd.to_numeric(df["maximum_nights"], errors="coerce")
+    invalid = minimum.notna() & maximum.notna() & minimum.gt(maximum)
+    return QAResult("nights_range_consistent", table, snapshot, not bool(invalid.any()), int(invalid.sum()),
+                    f"minimum_nights > maximum_nights={int(invalid.sum())}")
+
+
+def check_accommodates_valid(df: pd.DataFrame, snapshot: str, table: str) -> QAResult:
+    return _check_numeric_column(df, "accommodates", "accommodates_valid", snapshot, table,
+                                 minimum=1, integer=True, nullable=False)
+
+
+def check_bedrooms_nonnegative(df: pd.DataFrame, snapshot: str, table: str) -> QAResult:
+    return _check_numeric_column(df, "bedrooms", "bedrooms_nonnegative", snapshot, table,
+                                 minimum=0, integer=False, nullable=True)
+
+
+def check_beds_nonnegative(df: pd.DataFrame, snapshot: str, table: str) -> QAResult:
+    return _check_numeric_column(df, "beds", "beds_nonnegative", snapshot, table,
+                                 minimum=0, integer=False, nullable=True)
+
+
+def check_latitude_valid(df: pd.DataFrame, snapshot: str, table: str) -> QAResult:
+    return _check_numeric_column(df, "latitude", "latitude_valid", snapshot, table,
+                                 minimum=-90, maximum=90, nullable=False)
+
+
+def check_longitude_valid(df: pd.DataFrame, snapshot: str, table: str) -> QAResult:
+    return _check_numeric_column(df, "longitude", "longitude_valid", snapshot, table,
+                                 minimum=-180, maximum=180, nullable=False)
+
+
+def check_review_scores_rating_valid(df: pd.DataFrame, snapshot: str, table: str,
+                                     maximum: float = 100) -> QAResult:
+    return _check_numeric_column(df, "review_scores_rating", "review_scores_rating_valid",
+                                 snapshot, table, minimum=0, maximum=maximum, nullable=True)
+
+
+def check_number_of_reviews_valid(df: pd.DataFrame, snapshot: str, table: str) -> QAResult:
+    return _check_numeric_column(df, "number_of_reviews", "number_of_reviews_valid",
+                                 snapshot, table, minimum=0, integer=True, nullable=False)
+
+
+def _date_parse_mask(series: pd.Series) -> tuple[pd.Series, pd.Series]:
+    text = series.astype("string").str.strip()
+    parsed = pd.to_datetime(text, errors="coerce")
+    invalid = text.notna() & text.ne("") & parsed.isna()
+    return parsed, invalid
+
+
+def check_review_dates_consistent(df: pd.DataFrame, snapshot: str, table: str) -> QAResult:
+    if not {"first_review", "last_review"}.issubset(df.columns):
+        missing = sorted({"first_review", "last_review"} - set(df.columns))
+        return _skipped_result("review_dates_consistent", table, snapshot, ", ".join(missing))
+    first = pd.to_datetime(df["first_review"], errors="coerce")
+    last = pd.to_datetime(df["last_review"], errors="coerce")
+    invalid = first.notna() & last.notna() & first.gt(last)
+    return QAResult("review_dates_consistent", table, snapshot, not bool(invalid.any()), int(invalid.sum()),
+                    f"first_review > last_review={int(invalid.sum())}")
+
+
+def check_calendar_listing_id_not_blank(df: pd.DataFrame, snapshot: str, table: str) -> QAResult:
+    series, skipped = _series_or_skip(df, "listing_id", "calendar_listing_id_not_blank", snapshot, table)
+    if skipped:
+        return skipped
+    invalid = blank_violation_mask(series)
+    return QAResult("calendar_listing_id_not_blank", table, snapshot, not bool(invalid.any()), int(invalid.sum()),
+                    f"rỗng={int(invalid.sum())}")
+
+
+def check_calendar_date_valid(df: pd.DataFrame, snapshot: str, table: str) -> QAResult:
+    series, skipped = _series_or_skip(df, "date", "calendar_date_valid", snapshot, table)
+    if skipped:
+        return skipped
+    parsed, invalid = _date_parse_mask(series)
+    invalid |= series.isna() | series.astype("string").str.strip().eq("")
+    return QAResult("calendar_date_valid", table, snapshot, not bool(invalid.any()), int(invalid.sum()),
+                    f"ngày không hợp lệ={int(invalid.sum())}")
+
+
+def check_calendar_available_valid(df: pd.DataFrame, snapshot: str, table: str,
+                                   allowed: set[str] | None = None) -> QAResult:
+    series, skipped = _series_or_skip(df, "available", "calendar_available_valid", snapshot, table)
+    if skipped:
+        return skipped
+    accepted = {str(v).strip().lower() for v in (allowed or {"t", "f", "true", "false"})}
+    values = series.astype("string").str.strip().str.lower()
+    invalid = values.isna() | values.eq("") | ~values.isin(accepted)
+    return QAResult("calendar_available_valid", table, snapshot, not bool(invalid.any()), int(invalid.sum()),
+                    f"giá trị hợp lệ={sorted(accepted)}, vi phạm={int(invalid.sum())}")
+
+
+def check_calendar_price_valid(df: pd.DataFrame, snapshot: str, table: str) -> QAResult:
+    series, skipped = _series_or_skip(df, "price", "calendar_price_valid", snapshot, table)
+    if skipped:
+        return skipped
+    values = parse_price(series)
+    nonblank = series.astype("string").str.strip().ne("").fillna(False)
+    invalid = values.isna() & nonblank
+    invalid |= values.notna() & values.lt(0)
+    return QAResult("calendar_price_valid", table, snapshot, not bool(invalid.any()), int(invalid.sum()),
+                    f"price không hợp lệ={int(invalid.sum())}")
+
+
+def check_calendar_nights_consistent(df: pd.DataFrame, snapshot: str, table: str) -> QAResult:
+    return _calendar_nights_result(df, snapshot, table)
+
+
+def _calendar_nights_result(df: pd.DataFrame, snapshot: str, table: str) -> QAResult:
+    if not {"minimum_nights", "maximum_nights"}.issubset(df.columns):
+        missing = sorted({"minimum_nights", "maximum_nights"} - set(df.columns))
+        return _skipped_result("calendar_nights_consistent", table, snapshot, ", ".join(missing))
+    minimum = pd.to_numeric(df["minimum_nights"], errors="coerce")
+    maximum = pd.to_numeric(df["maximum_nights"], errors="coerce")
+    invalid = (minimum.isna() | maximum.isna() | minimum.lt(1) | maximum.lt(1) | minimum.gt(maximum))
+    return QAResult("calendar_nights_consistent", table, snapshot, not bool(invalid.any()), int(invalid.sum()),
+                    f"min/max không hợp lệ={int(invalid.sum())}")
+
+
+def check_calendar_date_coverage(path: Path, snapshot: str, table: str,
+                                 minimum_days: int = 365,
+                                 chunk_size: int = _CALENDAR_CHUNK) -> QAResult:
+    header = list(pd.read_csv(path, nrows=0).columns)
+    if not {"listing_id", "date"}.issubset(header):
+        missing = sorted({"listing_id", "date"} - set(header))
+        return _skipped_result("calendar_date_coverage", table, snapshot, ", ".join(missing))
+    seen: set[tuple[str, str]] = set()
+    for chunk in pd.read_csv(path, usecols=["listing_id", "date"], dtype=str, chunksize=chunk_size):
+        dates = pd.to_datetime(chunk["date"], errors="coerce")
+        valid = chunk["listing_id"].notna() & dates.notna()
+        seen.update(zip(chunk.loc[valid, "listing_id"], dates.loc[valid].dt.strftime("%Y-%m-%d")))
+    counts: dict[str, int] = {}
+    for listing_id, _ in seen:
+        counts[listing_id] = counts.get(listing_id, 0) + 1
+    invalid = sum(days < minimum_days for days in counts.values())
+    return QAResult("calendar_date_coverage", table, snapshot, invalid == 0, invalid,
+                    f"listing thiếu {minimum_days} ngày={invalid}/{len(counts)}")
+
+
+def check_calendar_listing_reference_exists(
+    path: Path, valid_listing_ids: set[str], snapshot: str, table: str,
+    chunk_size: int = _CALENDAR_CHUNK,
+) -> QAResult:
+    header = list(pd.read_csv(path, nrows=0).columns)
+    if "listing_id" not in header:
+        return _skipped_result("listing_reference_exists", table, snapshot, "listing_id")
+    invalid = 0
+    examples: list[str] = []
+    for chunk in pd.read_csv(path, usecols=["listing_id"], dtype=str, chunksize=chunk_size):
+        values = chunk["listing_id"].astype("string").str.strip()
+        bad = blank_violation_mask(values) | ~values.isin(valid_listing_ids)
+        invalid += int(bad.sum())
+        if len(examples) < 5:
+            examples.extend(values[bad].head(5 - len(examples)).tolist())
+    return QAResult("listing_reference_exists", table, snapshot, invalid == 0, invalid,
+                    f"listing_id không có trong listings={invalid}, ví dụ={examples}")
+
+
+def check_review_listing_id_not_blank(df: pd.DataFrame, snapshot: str, table: str) -> QAResult:
+    series, skipped = _series_or_skip(df, "listing_id", "review_listing_id_not_blank", snapshot, table)
+    if skipped:
+        return skipped
+    invalid = series.isna() | series.astype("string").str.strip().eq("")
+    return QAResult("review_listing_id_not_blank", table, snapshot, not bool(invalid.any()), int(invalid.sum()),
+                    f"rỗng={int(invalid.sum())}")
+
+
+def check_review_date_valid(df: pd.DataFrame, snapshot: str, table: str) -> QAResult:
+    series, skipped = _series_or_skip(df, "date", "review_date_valid", snapshot, table)
+    if skipped:
+        return skipped
+    parsed, invalid = _date_parse_mask(series)
+    invalid |= series.isna() | series.astype("string").str.strip().eq("")
+    return QAResult("review_date_valid", table, snapshot, not bool(invalid.any()), int(invalid.sum()),
+                    f"ngày không hợp lệ={int(invalid.sum())}")
+
+
+def check_review_date_not_future(df: pd.DataFrame, snapshot: str, table: str) -> QAResult:
+    series, skipped = _series_or_skip(df, "date", "review_date_not_future", snapshot, table)
+    if skipped:
+        return skipped
+    parsed = pd.to_datetime(series, errors="coerce")
+    invalid = parsed.notna() & parsed.gt(pd.Timestamp(snapshot))
+    return QAResult("review_date_not_future", table, snapshot, not bool(invalid.any()), int(invalid.sum()),
+                    f"review sau snapshot={int(invalid.sum())}")
+
+
+def check_reviewer_id_not_blank(df: pd.DataFrame, snapshot: str, table: str) -> QAResult:
+    series, skipped = _series_or_skip(df, "reviewer_id", "reviewer_id_not_blank", snapshot, table)
+    if skipped:
+        return skipped
+    invalid = series.isna() | series.astype("string").str.strip().eq("")
+    return QAResult("reviewer_id_not_blank", table, snapshot, not bool(invalid.any()), int(invalid.sum()),
+                    f"rỗng={int(invalid.sum())}")
+
+
+def check_review_comments_completeness(df: pd.DataFrame, snapshot: str, table: str,
+                                       max_missing_rate: float = 0.10) -> QAResult:
+    series, skipped = _series_or_skip(df, "comments", "review_comments_completeness", snapshot, table)
+    if skipped:
+        return skipped
+    missing = series.isna() | series.astype("string").str.strip().eq("")
+    rate = float(missing.mean()) if len(series) else 0.0
+    passed = rate <= max_missing_rate
+    return QAResult("review_comments_completeness", table, snapshot, passed, int(missing.sum()),
+                    f"rỗng={int(missing.sum())}/{len(series)} ({rate:.2%}), ngưỡng={max_missing_rate:.2%}")
+
+
+def check_listing_reference_exists(ids: pd.Series, valid_listing_ids: set[str],
+                                   snapshot: str, table: str) -> QAResult:
+    values = ids.astype("string").str.strip()
+    invalid = values.isna() | values.eq("") | ~values.isin(valid_listing_ids)
+    return QAResult("listing_reference_exists", table, snapshot, not bool(invalid.any()), int(invalid.sum()),
+                    f"listing_id không có trong listings={int(invalid.sum())}")
+
+
 def check_duplicate_reviews(df: pd.DataFrame, snapshot: str, table: str) -> QAResult:
     """Luật QA: review trùng id, hoặc trùng nội dung."""
     n_id = int(df["id"].duplicated().sum())
@@ -462,6 +881,116 @@ def check_calendar_unique_listing_date(
 # ----------------------------------------------------------------------
 # Đọc dữ liệu phục vụ QA từ toàn bộ dữ liệu raw
 # ----------------------------------------------------------------------
+def _check_calendar_rules(
+    path: Path,
+    snapshot: str,
+    table: str,
+    rules: set[str],
+    valid_listing_ids: set[str],
+    minimum_days: int,
+    chunk_size: int = _CALENDAR_CHUNK,
+) -> list[QAResult]:
+    """Kiểm tất cả luật calendar trong một lần đọc chunk."""
+    header = list(pd.read_csv(path, nrows=0).columns)
+    specs = {
+        "calendar_listing_id_not_blank": (check_calendar_listing_id_not_blank, ["listing_id"]),
+        "calendar_date_valid": (check_calendar_date_valid, ["date"]),
+        "calendar_available_valid": (check_calendar_available_valid, ["available"]),
+        "calendar_price_valid": (check_calendar_price_valid, ["price"]),
+        "calendar_nights_consistent": (check_calendar_nights_consistent, ["minimum_nights", "maximum_nights"]),
+    }
+    active: dict[str, tuple[Any, list[str]]] = {
+        name: spec for name, spec in specs.items() if name in rules and set(spec[1]).issubset(header)
+    }
+    skipped = {
+        name: _skipped_result(name, table, snapshot, ", ".join(sorted(set(cols) - set(header))))
+        for name, (_, cols) in specs.items()
+        if name in rules and not set(cols).issubset(header)
+    }
+    violations = {name: 0 for name in active}
+    if "calendar_unique_listing_date" in rules and {"listing_id", "date"}.issubset(header):
+        violations["calendar_unique_listing_date"] = 0
+    reference_violations = 0
+    pair_db_path: str | None = None
+    pair_db: sqlite3.Connection | None = None
+    if ("calendar_unique_listing_date" in rules or "calendar_date_coverage" in rules) and {"listing_id", "date"}.issubset(header):
+        handle = tempfile.NamedTemporaryFile(prefix="qa_calendar_", suffix=".sqlite3", delete=False)
+        pair_db_path = handle.name
+        handle.close()
+        pair_db = sqlite3.connect(pair_db_path)
+        pair_db.execute("PRAGMA journal_mode=OFF")
+        pair_db.execute("PRAGMA synchronous=OFF")
+        pair_db.execute("CREATE TABLE pairs (listing_id TEXT NOT NULL, date TEXT NOT NULL, PRIMARY KEY (listing_id, date)) WITHOUT ROWID")
+    if not {"listing_id", "date"}.issubset(header):
+        missing = ", ".join(sorted({"listing_id", "date"} - set(header)))
+        results = list(skipped.values())
+        for name in rules.intersection({"calendar_unique_listing_date", "calendar_date_coverage", "listing_reference_exists"}):
+            results.append(_skipped_result(name, table, snapshot, missing))
+        return results
+    usecols = sorted({column for _, columns in active.values() for column in columns} | {"listing_id", "date"})
+    for chunk in pd.read_csv(path, usecols=usecols, dtype=str, chunksize=chunk_size):
+        dates = pd.to_datetime(chunk["date"], errors="coerce")
+        valid = chunk["listing_id"].notna() & dates.notna()
+        for name, (check, _) in active.items():
+            violations[name] += check(chunk, snapshot, table).n_violations
+        if pair_db is not None:
+            keys = list(zip(
+                chunk.loc[valid, "listing_id"].astype(str),
+                dates.loc[valid].dt.strftime("%Y-%m-%d"),
+            ))
+            before = pair_db.total_changes
+            pair_db.executemany("INSERT OR IGNORE INTO pairs(listing_id, date) VALUES (?, ?)", keys)
+            pair_db.commit()
+            inserted = pair_db.total_changes - before
+            if "calendar_unique_listing_date" in rules:
+                violations["calendar_unique_listing_date"] = violations.get("calendar_unique_listing_date", 0) + len(keys) - inserted
+        if "listing_reference_exists" in rules:
+            values = chunk["listing_id"].astype("string").str.strip()
+            reference_violations += int((blank_violation_mask(values) | ~values.isin(valid_listing_ids)).sum())
+    results = [
+        QAResult(name, table, snapshot, count == 0, count, f"vi phạm={count}")
+        for name, count in violations.items()
+    ]
+    results.extend(skipped.values())
+    if "calendar_date_coverage" in rules and pair_db is not None:
+        listing_count, incomplete = pair_db.execute(
+            "SELECT COUNT(*), SUM(CASE WHEN n_days < ? THEN 1 ELSE 0 END) FROM (SELECT listing_id, COUNT(*) AS n_days FROM pairs GROUP BY listing_id)",
+            (minimum_days,),
+        ).fetchone()
+        incomplete = int(incomplete or 0)
+        listing_count = int(listing_count or 0)
+        results.append(QAResult(
+            "calendar_date_coverage", table, snapshot, incomplete == 0, incomplete,
+            f"listing thiếu {minimum_days} ngày={incomplete}/{listing_count}",
+        ))
+    if pair_db is not None:
+        pair_db.close()
+        if pair_db_path:
+            Path(pair_db_path).unlink(missing_ok=True)
+    if "listing_reference_exists" in rules:
+        results.append(QAResult(
+            "listing_reference_exists", table, snapshot, reference_violations == 0,
+            reference_violations, f"listing_id không có trong listings={reference_violations}",
+        ))
+    return results
+
+
+def _check_calendar_chunks(
+    path: Path, snapshot: str, table: str, rule_fn: Any, columns: list[str],
+    chunk_size: int = _CALENDAR_CHUNK,
+) -> QAResult:
+    """Áp dụng một luật dạng DataFrame theo từng chunk của calendar."""
+    header = list(pd.read_csv(path, nrows=0).columns)
+    if not set(columns).issubset(header):
+        missing = sorted(set(columns) - set(header))
+        return _skipped_result(rule_fn.__name__.removeprefix("check_"), table, snapshot, ", ".join(missing))
+    violations = 0
+    for chunk in pd.read_csv(path, usecols=columns, dtype=str, chunksize=chunk_size):
+        violations += rule_fn(chunk, snapshot, table).n_violations
+    rule = rule_fn(pd.DataFrame(columns=columns), snapshot, table).rule
+    return QAResult(rule, table, snapshot, violations == 0, violations, f"vi phạm={violations}")
+
+
 def _load(path: Path, table: str) -> tuple[pd.DataFrame | None, list[str], int]:
     """Đọc header và dữ liệu cần thiết để QA trên TOÀN BỘ dữ liệu gốc.
 
@@ -485,7 +1014,13 @@ def _load(path: Path, table: str) -> tuple[pd.DataFrame | None, list[str], int]:
         return None, header, n_rows
 
     if table.startswith("listings"):
-        want = ["id", "price", "neighbourhood_cleansed"]
+        want = [
+            "id", "price", "neighbourhood_cleansed", "room_type",
+            "minimum_nights", "maximum_nights", "accommodates", "bedrooms",
+            "beds", "latitude", "longitude", "review_scores_rating",
+            "number_of_reviews", "first_review", "last_review", "host_id",
+            "estimated_revenue_l365d",
+        ]
     else:  # reviews
         want = ["id", "listing_id", "reviewer_id", "date", "comments"]
     use = [c for c in want if c in header]
@@ -536,6 +1071,11 @@ def run(config: dict[str, Any]) -> None:
     prev_rows: dict[str, int] = {}  # table -> số dòng snapshot trước
 
     for snapshot in sorted(city["snapshots"]):  # chuỗi ISO nên sort = theo thời gian
+        listing_path = _input_path(name, snapshot, "listings.csv.gz", raw_dir)
+        try:
+            listing_ids = set(pd.read_csv(listing_path, usecols=["id"], dtype=str)["id"].dropna().astype(str).str.strip())
+        except Exception:
+            listing_ids = set()
         for table in tables:
             path = _input_path(name, snapshot, table, raw_dir)
             rs: list[QAResult] = []
@@ -559,20 +1099,50 @@ def run(config: dict[str, Any]) -> None:
             prev_rows[table] = n_rows
 
             if df is not None and table.startswith("listings"):
-                if "id_uniqueness" in rules and "id" in df:
-                    rs.append(check_id_uniqueness(df["id"], snapshot, table))
-                if "price_range" in rules and "price" in df:
-                    rs.append(check_price_range(df["price"], snapshot, table, price_factor))
+                allowed_rooms = set(qa_cfg.get("allowed_room_types") or DEFAULT_ROOM_TYPES)
+                listing_checks = {
+                    "id_uniqueness": lambda: check_id_uniqueness(df["id"], snapshot, table),
+                    "price_range": lambda: check_price_range(df["price"], snapshot, table, price_factor),
+                    "neighbourhood_not_blank": lambda: check_neighbourhood_not_blank(df, snapshot, table),
+                    "room_type_valid": lambda: check_room_type_valid(df, snapshot, table, allowed_rooms),
+                    "minimum_nights_valid": lambda: check_minimum_nights_valid(df, snapshot, table, qa_cfg.get("minimum_nights_max", 365)),
+                    "maximum_nights_valid": lambda: check_maximum_nights_valid(df, snapshot, table, qa_cfg.get("maximum_nights_max", 3650)),
+                    "nights_range_consistent": lambda: check_nights_range_consistent(df, snapshot, table),
+                    "accommodates_valid": lambda: check_accommodates_valid(df, snapshot, table),
+                    "bedrooms_nonnegative": lambda: check_bedrooms_nonnegative(df, snapshot, table),
+                    "beds_nonnegative": lambda: check_beds_nonnegative(df, snapshot, table),
+                    "latitude_valid": lambda: check_latitude_valid(df, snapshot, table),
+                    "longitude_valid": lambda: check_longitude_valid(df, snapshot, table),
+                    "review_scores_rating_valid": lambda: check_review_scores_rating_valid(df, snapshot, table, qa_cfg.get("review_score_max", 100)),
+                    "number_of_reviews_valid": lambda: check_number_of_reviews_valid(df, snapshot, table),
+                    "review_dates_consistent": lambda: check_review_dates_consistent(df, snapshot, table),
+                }
+                for rule_name, check in listing_checks.items():
+                    if rule_name in rules:
+                        rs.append(check())
             elif df is not None and table.startswith("reviews"):
-                if "id_uniqueness" in rules and "id" in df:
-                    rs.append(check_id_uniqueness(df["id"], snapshot, table))
-                if "duplicate_reviews" in rules and {"id", "comments"}.issubset(df.columns):
-                    rs.append(check_duplicate_reviews(df, snapshot, table))
+                review_checks = {
+                    "id_uniqueness": lambda: check_id_uniqueness(df["id"], snapshot, table),
+                    "duplicate_reviews": lambda: check_duplicate_reviews(df, snapshot, table),
+                    "review_listing_id_not_blank": lambda: check_review_listing_id_not_blank(df, snapshot, table),
+                    "review_date_valid": lambda: check_review_date_valid(df, snapshot, table),
+                    "review_date_not_future": lambda: check_review_date_not_future(df, snapshot, table),
+                    "reviewer_id_not_blank": lambda: check_reviewer_id_not_blank(df, snapshot, table),
+                    "review_comments_completeness": lambda: check_review_comments_completeness(df, snapshot, table, qa_cfg.get("max_comment_missing_rate", 0.10)),
+                }
+                for rule_name, check in review_checks.items():
+                    if rule_name in rules and (rule_name != "duplicate_reviews" or {"id", "comments"}.issubset(df.columns)):
+                        rs.append(check())
+                if "listing_reference_exists" in rules and "listing_id" in df.columns:
+                    rs.append(check_listing_reference_exists(df["listing_id"], listing_ids, snapshot, table))
+                elif "listing_reference_exists" in rules:
+                    rs.append(_skipped_result("listing_reference_exists", table, snapshot, "listing_id"))
             elif table.startswith("calendar"):
-                # calendar đọc theo chunk (df=None) -> kiểm riêng, không nạp cả bảng vào RAM.
-                if "calendar_unique_listing_date" in rules:
-                    rs.append(check_calendar_unique_listing_date(
-                        path, snapshot, table))
+                # Calendar lớn nên mọi luật được kiểm trong một lần đọc theo chunk.
+                rs.extend(_check_calendar_rules(
+                    path, snapshot, table, rules, listing_ids,
+                    qa_cfg.get("calendar_min_days", 365),
+                ))
 
             results += [
                 dataclasses.replace(resolve_decision(r, decisions), city=name) for r in rs
