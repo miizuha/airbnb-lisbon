@@ -11,14 +11,14 @@ Nhóm giữ quyền quyết định cuối cùng đối với mã nguồn, cỡ 
 | STT | Công cụ và model | Người sử dụng | Thời gian | Phạm vi sử dụng |
 |---:|---|---|---|---|
 | 1 | Công cụ AI của nhóm, model không ghi trong log | Nhóm C07 | 2026-11-09 | Hoàn thiện `src/qa.py`, chuẩn bị mẫu review, sửa cách tính `booked`, cấu hình Lisbon và rà soát baseline |
-| 2 | Claude Sonnet 5.5 Medium | Kiến Anh | 2026-10-04 | Chuyển cấu hình template sang Lisbon và hoàn thiện kiểm tra trong `src/config_loader.py` |
-| 3 | Claude Sonnet 5.5 Medium | Kiến Anh | 2026-10-04 | Hoàn thiện phần tải dữ liệu trong `src/download.py` |
+| 2 | Claude Sonnet 5.5 Medium | Kiến Anh/Hoàng Long | 2026-10-04 | Chuyển cấu hình template sang Lisbon và hoàn thiện kiểm tra trong `src/config_loader.py` |
+| 3 | Claude Sonnet 5.5 Medium | Kiến Anh/Hoàng Long | 2026-10-04 | Hoàn thiện phần tải dữ liệu trong `src/download.py` |
 | 4 | Claude Sonnet 5.5 Medium | Kiến Anh | 2026-10-30 đến 2026-11-07 | Phát hiện và sửa lỗi trong `src/kpi.py`, gồm đọc giá Euro, occupancy, listing growth, review activity, room type và `run()` |
 | 5 | Claude Sonnet 5.5 Medium và Claude Opus 5.5 | Kiến Anh | 2026-11-01 đến 2026-11-07 | Hỗ trợ thiết kế và rà soát các KPI trong `src/kpi.py` |
-| 6 | Codex, GPT-6 | Ngọc Bách | 2026-11-15 | Khôi phục review ID, thống nhất nhãn `pos`, `mixed`, `neg`, chạy lại baseline/evaluate và kiểm tra phạm vi đánh giá |
+| 6 | Codex, GPT-6 | Ngọc Bách/Hoàng Long | 2026-11-15 | Khôi phục review ID, thống nhất nhãn `pos`, `mixed`, `neg`, chạy lại baseline/evaluate và kiểm tra phạm vi đánh giá |
 | 7 | Codex, GPT-6 | Ngọc Bách | 2026-11-15 | Tăng mẫu LLM lên 2.500 review, kiểm tra ID gán nhãn tay và cập nhật cách đánh giá |
 | 8 | Codex, GPT-6 | Bảo Anh | 2026-11-06 | Hoàn thiện `src/llm.py`, schema Pydantic, cache và cách giải thích các hàm |
-| 9 | Công cụ AI hỗ trợ lập trình | Sỹ Đức | Trong quá trình phát triển | Rà soát cấu trúc và cách trình bày biểu đồ trong `src/viz.py` |
+| 9 | GPT-6 | Sỹ Đức | Trong quá trình phát triển | Rà soát cấu trúc và cách trình bày biểu đồ trong `src/viz.py` |
 | 10 | Codex, GPT-6 | Nhóm C07 | 2026-11-19 đến 2026-11-22 | Bổ sung KPI và hình trực quan, kiểm tra bộ 2.500 review, cập nhật cấu hình sinh hình và sửa nội dung báo cáo |
 
 ## 3. Các phần việc có AI hỗ trợ
