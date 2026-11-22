@@ -45,36 +45,94 @@ qa:
   # còn lại vẫn phân tích toàn bộ dữ liệu ban đầu.
   # TODO: Bổ sung/điều chỉnh các luật QA (rule-based) theo yêu cầu môn học
   rules:
-    - "row_count"                    # Số dòng mỗi bảng > 0 và ổn định giữa các snapshot
-    - "id_uniqueness"                # id không trùng trong listings / reviews
-    - "price_range"                  # Giá hợp lệ (0 < price, không âm, không quá lớn bất thường)
-    - "missing_columns"              # Các cột bắt buộc không bị thiếu
-    - "duplicate_reviews"            # review_id không trùng
-    - "calendar_unique_listing_date" # Cặp (listing_id, date) trong calendar phải duy nhất
+    - "row_count"
+    - "id_uniqueness"
+    - "price_range"
+    - "missing_columns"
+    - "neighbourhood_not_blank"
+    - "room_type_valid"
+    - "minimum_nights_valid"
+    - "maximum_nights_valid"
+    - "nights_range_consistent"
+    - "accommodates_valid"
+    - "bedrooms_nonnegative"
+    - "beds_nonnegative"
+    - "latitude_valid"
+    - "longitude_valid"
+    - "review_scores_rating_valid"
+    - "number_of_reviews_valid"
+    - "review_dates_consistent"
+    - "calendar_listing_id_not_blank"
+    - "calendar_date_valid"
+    - "calendar_available_valid"
+    - "calendar_price_valid"
+    - "calendar_nights_consistent"
+    - "calendar_date_coverage"
+    - "review_listing_id_not_blank"
+    - "review_date_valid"
+    - "review_date_not_future"
+    - "reviewer_id_not_blank"
+    - "review_comments_completeness"
+    - "listing_reference_exists"
+    - "duplicate_reviews"
+    - "calendar_unique_listing_date"
+  price_factor: 10.0
+  allowed_room_types: ["Entire home/apt", "Private room", "Shared room", "Hotel room"]
+  minimum_nights_max: null
+  maximum_nights_max: null
+  review_score_max: 100
+  calendar_min_days: 365
+  max_comment_missing_rate: 0.10
+  # Quyết định áp dụng khi luật FAIL; luật PASS luôn được giữ.
+  decisions:
+    row_count: "giữ"
+    id_uniqueness: "loại khỏi KPI"
+    price_range: "loại khỏi KPI"
+    missing_columns: "loại khỏi KPI"
+    duplicate_reviews: "loại khỏi KPI"
+    calendar_unique_listing_date: "loại khỏi KPI"
+    calendar_date_coverage: "loại khỏi KPI"
+    listing_reference_exists: "loại khỏi KPI"
+
 
 kpi:
-  # TODO: Liệt kê đầy đủ các KPI nhóm định tính; mỗi KPI có tên + mô tả ngắn
+  review_seasonality_start_year: 2024
+  # Cùng 60 ngày nhận phòng ở hai snapshot đầu/cuối.
+  short_stay_calendar_window:
+    start: "2026-07-02"
+    days: 60
+  # 8 nhóm KPI chính dùng trong báo cáo. Các chỉ số phụ phục vụ kiểm tra
+  # được giữ trong code hoặc báo cáo QA, không xuất thành KPI riêng.
   metrics:
     - name: "median_price"
-      description: "Giá trung vị mỗi đêm theo snapshot"
-    - name: "avg_price"
-      description: "Giá trung bình mỗi đêm (so với median -> bất bình đẳng giá)"
-    - name: "room_type_proportion"
-      description: "Tỷ lệ loại phòng (Entire home/apt, Private room, Shared room) theo snapshot"
+      description: "Giá trung vị mỗi đêm sau QA theo snapshot"
+    - name: "listing_count"
+      description: "Số listing duy nhất quan sát được theo snapshot"
     - name: "occupancy_rate"
-      description: "Tỷ lệ đêm có khách (từ calendar, quy ước 90 ngày)"
-    - name: "listing_growth"
-      description: "Tăng trưởng số listing giữa các snapshot"
-    - name: "review_activity"
-      description: "Số review mới theo tháng"
-    - name: "minimum_nights_avg"
-      description: "Số đêm tối thiểu trung bình (phản ánh tác động quy định pháp lý)"
+      description: "Tỷ lệ đêm không sẵn sàng trong cửa sổ 90 ngày, dùng như proxy"
+    - name: "short_stay_share"
+      description: "Tỷ lệ listing công bố minimum_nights từ 1 đến 2 đêm"
+    - name: "host_concentration"
+      description: "Tỷ trọng host, listing và số lượng theo nhóm quy mô host"
+    - name: "room_type_proportion"
+      description: "Cơ cấu nguồn cung theo loại hình chỗ ở"
+    - name: "review_seasonality_ratio"
+      description: "Tỷ số review tháng 4–5 so với tháng 1–2 trong cùng năm"
+    - name: "estimated_revenue_by_room_type"
+      description: "Doanh thu ước tính trung vị trong 365 ngày theo loại hình"
 
 llm:
   # TODO: Điền model Gemini nhóm đăng ký dùng (ví dụ gemini-2.0-flash)
   model: "gemini-3.5-flash-lite"
+  # JSON response schema dùng API v1beta.
+  api_version: "v1beta"
+  timeout_ms: 60000
+  http_retry_attempts: 1
   # Số review gửi LLM mỗi lần gọi (batch) — TODO: tinh chỉnh để tiết kiệm chi phí
   batch_size: 50
+  workers: 1
+  max_retries: 5
+  retry_base_seconds: 5.0
   # Chạy toàn bộ 2.500 review, bao gồm đủ 100 review đã gán nhãn tay
   max_reviews: 2500
   # Đường dẫn cache để chạy lại không tốn phí
@@ -100,9 +158,11 @@ evaluate:
   metrics: ["accuracy", "precision", "recall", "f1"]
 
 viz:
-  # Bật/tắt từng nhóm hình bằng cách thêm/xoá tên trong danh sách
+  # Bốn hình chính tương ứng với bốn luận điểm định lượng của báo cáo.
   groups:
-    - "spatial"      # Bản đồ giá/theo khu vực (geojson + geopandas)
-    - "room_type_proportion"  # Heatmap cơ cấu loại phòng theo snapshot
-    - "monthly_reviews"       # Số review theo tháng từ snapshot mới nhất
-    - "llm"          # Kết quả phân tích review bằng LLM
+    - "price_trend"
+    - "short_stay"
+    - "host_concentration"
+    - "room_type_revenue"
+    - "spatial_price"
+    - "review_analysis"

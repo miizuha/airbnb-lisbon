@@ -21,6 +21,11 @@
 | 5 |           | —                  | `src/baseline.py`: rà soát, chỉnh lại threshold cho hợp lý và đổi so sánh "=" thành sai số tuyệt đối khi gán nhãn `neutral` | Nhóm C07                    | 2026-11-09 |
 | 6 | Codex | GPT-6 | Khôi phục 63 review ID theo nội dung; thống nhất pos/mixed/neg; chạy lại baseline/evaluate, bổ sung kiểm tra và giải thích phạm vi đánh giá LLM | Người dùng trong phiên Codex | 2026-11-15 |
 | 7 | Codex | GPT-6 | Theo yêu cầu tăng max_reviews lên 2.500; kiểm tra đủ 100 ID gán tay trong tập đầu vào LLM và cập nhật giải thích phạm vi | Người dùng trong phiên Codex | 2026-11-15 |
+| 8 | Claude (Anthropic) | Claude Sonnet 5.5 Medium | `lisbon.yaml`: đổi cấu hình template Bangkok sang Lisbon/Porto, sửa snapshot về định dạng YYYY-MM-DD | Kiến Anh | 2026-10-04 |
+| 9 | Claude (Anthropic) | Claude Sonnet 5.5 Medium | `config_loader.py`: import `re`/`datetime`, các trường bắt buộc của `paths`, hàm `_get`, `_check_tables`, `_check_city`, sửa `_validate` (project, city, paths, control city, download/llm/evaluate) | Kiến Anh | 2026-10-04 |
+| 10 | Claude (Anthropic) | Claude Sonnet 5.5 Medium | `download.py`: `_KEY_COLUMNS`, sửa `working_url`, `build_urls`, `download_file`, thêm `_has`, `verify_file`, viết `run` | Kiến Anh | 2026-10-04 |
+| 11 | Claude (Anthropic) | Claude Sonnet 5.5 Medium | `kpi.py`: phát hiện và sửa lỗi `parse_price` (giá Euro) và `kpi_occupancy_rate` (dòng trùng, cột bool) | Kiến Anh | 2026-10-30 → 2026-11-07 |
+| 12 | Claude (Anthropic) | Claude Sonnet 5.5 Medium / Claude Opus 5.5 | `kpi.py`: viết `kpi_listing_growth`, `kpi_review_activity`, `kpi_avg_price`, `kpi_room_type_proportion`, `kpi_minimum_nights_avg`, `run` | Kiến Anh | 2026-11-01 → 2026-11-07 |
 
 <!-- TODO (cả nhóm): Điền đầy đủ bảng trên trong suốt quá trình làm dự án.
      Mỗi lần dùng AI cho việc gì đó quan trọng (viết code, giải thích, gỡ lỗi,
@@ -97,7 +102,32 @@
 - **Dùng cho:** `src/baseline.py`
 - **Kết quả & điều chỉnh:** AI sửa logic gán `neutral` thành `abs(compound) < threshold` (dòng 89) và chỉnh threshold mặc định. Nhóm chạy baseline và đối chiếu thủ công một vài review để kiểm chứng trước khi dùng kết quả.
 
-<!-- TODO: Thêm các prompt 6–10 nếu cần (tối đa ghi lại ~10 prompt quan trọng nhất). -->
+### Prompt 6— "Sửa config_loader"
+
+- **Người dùng:** Kiến Anh
+- **Prompt gốc:**
+
+  ```
+  hướng dẫn chi tiết cách sửa trong file config_loader
+  kiểm tra lại file config_loader này xem phải sửa những chỗ nào
+  ```
+
+- **Dùng cho:** `src/config_loader.py`
+- **Kết quả & điều chỉnh:** AI đưa bản đã sửa, có `_get`, `_check_tables`, `_check_city` và `_validate` kiểm tra đủ các section. Tôi chạy thử với `lisbon.yaml` đúng, rồi sửa tạm yaml cho sai từng chỗ để xem thông báo lỗi.
+
+
+### Prompt 7— "Hoàn thành kpi.py"
+
+- **Người dùng:** Kiến Anh
+- **Prompt gốc:**
+
+  ```
+  nêu những hàm cần phải sửa và khu vực cần phải sửa. giải thích một cách chi tiết cho từng phần.
+  ```
+
+- **Dùng cho:** `src/kpi.py`
+- **Kết quả & điều chỉnh:** AI chỉ ra lỗi của `parse_price` và `kpi_occupancy_rate`, rồi viết hàm `run`. Bản đầu quá phức tạp (xem mục 3, Lỗi 6).
+
 
 ---
 
@@ -148,6 +178,23 @@
 - **Nhóm phát hiện bằng cách nào:** Kiểm tra số dòng + cột của file: đáng lẽ 1.000 dòng với cột `Mẫu LLM/Nhãn tay`, giờ thấy 1.500 dòng cột `cohort`; so sánh với lịch sử git (`git show`).
 - **Cách sửa:** Khôi phục 1.000 ID chính thức từ `reviews_C07_G13.csv` (cột `Mẫu LLM`), dựng lại nội dung từ raw và ghi đè file về đúng mẫu chính thức.
 
+### Lỗi 6 — `run` của kpi.py đọc sai nguồn dữ liệu
+
+- **Người dùng / module:** Kiến Anh / `kpi.py`
+- **Việc nhờ AI:** viết hàm `run`.
+- **AI trả về sai như thế nào:** bản đầu cho `run` đọc các file `clean_*` sinh ra từ `qa.py`. Theo kiến trúc của nhóm (OVERVIEW.md), KPI phải đọc toàn bộ dữ liệu gốc trong `data/raw`, vì QA chỉ gắn cờ chứ không xoá dòng.
+- **Nhóm phát hiện bằng cách nào:** đọc lại OVERVIEW.md và bản `kpi.py` mới nhất trên GitHub.
+- **Cách sửa:** viết lại `run` để đọc `data/raw/<city>/<snapshot>/*.csv.gz`.- 
+
+### Lỗi 7 — Code kpi.py quá phức tạp
+
+- **Người dùng / module:** Kiến Anh / `kpi.py`
+- **Việc nhờ AI:** viết hàm run
+- **AI trả về sai như thế nào:** chạy đúng nhưng `run` dài khoảng 116 dòng, có nhiều hàm phụ và tham số không cần thiết, nên khó đọc và khó giải thích khi vấn đáp.
+- **Nhóm phát hiện bằng cách nào:** tự đọc lại code.
+- **Cách sửa:** yêu cầu AI chỉ sửa chỗ cần thiết và hạn chế hàm mới. Bản cuối của `run` đọc tuần tự từ trên xuống.
+
+---
 <!-- TODO: Tiếp tục thêm các lỗi khác khi gặp phải. Nếu nhóm chưa gặp lỗi nào
      thì ghi rõ "chưa gặp" — KHÔNG được bịa lỗi giả. -->
 
@@ -185,7 +232,41 @@
 - **Giới hạn:** mixed của baseline là heuristic VADER, cần nhóm xem lại các lỗi
   thực tế; 100 nhãn tay chỉ có 1 nhãn neg. Cache LLM cũ không khớp model/prompt
   hiện tại nên không được dùng để kết luận chất lượng LLM. Chi tiết và số liệu
-  trong `reports/evaluation_notes.md`.
+  được sinh lại trong `reports/` khi chạy pipeline.
+
+### Bổ sung sử dụng AI ngày 2026-11-16
+
+- **Yêu cầu:** Thêm boxplot phân bố giá theo loại phòng trong `src/viz.py`.
+- **Thực hiện:** Thêm `plot_price_by_room_type()` và nhóm cấu hình
+  `price_by_room_type`; chỉ đọc listings gốc của snapshot mới nhất trong YAML.
+  Dùng lại `parse_price()`, không điền giá thiếu, chỉ vẽ giá dương. Ghi số
+  listing có giá hợp lệ/tổng listing theo loại phòng; loại phòng thiếu nhãn
+  được ghi `Unknown`. Trục giá dùng thang log và giữ các điểm ngoại lệ.
+- **Kiểm chứng:** Chạy `run()` với CSV gzip giả lập trong thư mục tạm,
+  kiểm tra chỉ dùng snapshot mới nhất, chuyển đổi/lọc giá, mẫu số theo nhóm,
+  nhãn trục và xuất PNG. Kiểm tra trường hợp mọi giá đều thiếu hoặc thiếu
+  file snapshot mới nhất: bỏ qua hình, không dùng giá snapshot cũ thay thế.
+  Kiểm tra cú pháp Python, đọc YAML và `git diff --check` đều đạt.
+- **Giới hạn:** Chưa xuất hình từ dữ liệu thật vì hiện không có file
+  `data/raw/lisbon/2026-06-23/listings.csv.gz` trong workspace.
+
+### Bổ sung sử dụng AI ngày 2026-11-19
+
+- Nhóm yêu cầu thêm phân vị giá, chỉ số giá và hình trước và sau QA cho trung vị, trung bình và occupancy.
+- Codex thêm P75, P90, IQR và chỉ số trung vị lấy snapshot đầu bằng 100. Quy tắc `price_range` chỉ lọc các thống kê giá. Bảng `qa_kpi_comparison.csv` ghi giá trị và cỡ mẫu trước và sau QA. Codex bỏ `negative_review_share` khỏi bảng KPI thị trường vì cache LLM dùng mẫu review riêng.
+- Codex chạy KPI cho bốn snapshot Lisbon từ dữ liệu gốc và quyết định QA hiện có, xuất hình và chạy bộ kiểm thử.
+
+### Khám phá dữ liệu Lisbon ngày 2026-11-19
+
+Codex lưu luận điểm đã chốt về mùa vụ review trong `reports/analysis_stack.md`, cùng số liệu và cách chọn nhóm listing. Codex tính lại tỷ trọng listing theo số lượng listing của host và phân bố số đêm tối thiểu trên bốn snapshot Lisbon, dùng các quyết định QA của dự án và kiểm tra thay đổi điều kiện đặt chỗ trên cùng các ID listing.
+
+### Tổng hợp phân tích Lisbon ngày 2026-11-20
+
+Codex đối chiếu số đêm tối thiểu trên cùng listing và chia theo quy mô host. Kết quả và đoạn diễn giải đề xuất nằm ở mục 04 của `reports/analysis_stack.md`.
+
+### Kiểm tra bằng chứng về khách ở ngắn ngày ngày 2026-11-20
+
+Codex ghép listing Lisbon theo ID qua hai snapshot và đối chiếu số đêm tối thiểu trên cùng ngày đến. Codex rà soát từ khóa trong mô tả rồi kiểm tra một trường hợp chuyển từ quảng bá kỳ ở dài sang kỳ ở ngắn. Phương pháp và số liệu nằm ở mục 05 của `reports/analysis_stack.md`.
 
 ## 5. Cam kết
 
@@ -196,3 +277,7 @@ Không gọi Gemini API trong lần chỉnh cấu hình này.
 
 Chúng tôi cam kết nội dung file này là **trung thực và đầy đủ**. Chúng tôi hiểu rằng
 khai báo sai việc sử dụng AI có thể bị xem là vi phạm quy định học thuật của trường.
+
+### Cập nhật KPI và biểu đồ Lisbon ngày 2026-11-20
+
+Codex sửa `src/kpi.py`, `src/viz.py` và `configs/lisbon.yaml` để tái lập các luận điểm về mùa vụ review, quy mô host và số đêm tối thiểu từ pipeline. Các KPI lưu cả cỡ mẫu cho các phép so sánh và các biểu đồ LLM chỉ dùng cache khớp model và phiên bản prompt. Kiểm tra trên bốn snapshot Lisbon bằng chế độ `--skip-llm`.

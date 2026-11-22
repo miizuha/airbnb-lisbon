@@ -1,319 +1,397 @@
-"""Tính các chỉ số KPI của thị trường Airbnb (chỉ trên dữ liệu đã qua QA).
-
-Các KPI chính (định nghĩa trong configs/<city>.yaml -> kpi.metrics):
-    - median_price        : giá trung vị mỗi đêm theo snapshot (listings).
-    - avg_price           : giá trung bình mỗi đêm theo snapshot (listings).
-    - room_type_proportion: tỷ lệ loại phòng theo snapshot (listings).
-    - occupancy_rate      : tỷ lệ đêm có khách theo quy ước 90 ngày (calendar).
-    - listing_growth      : tăng trưởng số listing giữa các snapshot.
-    - review_activity     : số review mới theo tháng (reviews).
-    - minimum_nights_avg  : số đêm tối thiểu trung bình (listings).
-
-QUAN TRỌNG (phạm vi dữ liệu): KPI đọc dữ liệu đầy đủ trong ``data/raw`` (hoặc
-bản QA), không dùng file review đã chọn cho LLM/baseline.
-
-Với control city: CHỈ tính các KPI tổng hợp (aggregate) để so sánh,
-không phân tích sâu.
-
-Lưu ý dữ liệu:
-    - price trong calendar/listings thường dạng chuỗi "$1,234.00" -> cần làm sạch.
-    - ngày trong calendar dạng "YYYY-MM-DD"; available: 't'/'f'.
-    - reviews có date + listing_id (không có text — text nằm trong reviews.csv.gz).
-
-TODO (member phụ trách KPI): triển khai từng hàm tính KPI bằng pandas,
-     kết quả ghi ra data/processed/ dưới dạng parquet/csv.
-"""
+"""Tính KPI thị trường và so sánh độ nhạy với các quyết định QA."""
 
 from __future__ import annotations
 
-import pandas as pd
 import logging
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+import pandas as pd
+
+from .qa import (
+    EXCLUDE_FROM_KPI,
+    QAResult,
+    filter_for_kpi,
+    load_for_kpi,
+    load_kpi_decisions,
+    parse_price,
+    read_kpi_input,
+)
+
 logger = logging.getLogger(__name__)
 
+HOST_GROUPS = ("1", "2-4", "5+")
 
-def parse_price(series: Any) -> Any:
-    """Chuyển cột giá dạng chuỗi "$1,234.00" thành số thực.
 
-    Args:
-        series: pandas Series chứa giá dạng chuỗi.
+def valid_prices(series: pd.Series) -> pd.Series:
+    """Giá hữu hạn, dương để tính thống kê. QA có thể loại thêm giá ngoại lai."""
+    prices = parse_price(series)
+    return prices.loc[np.isfinite(prices) & prices.gt(0)].astype(float)
 
-    Returns:
-        Series kiểu float đã làm sạch.
 
-    TODO: Thực hiện bằng pandas str.replace('$','').str.replace(',','')
-          rồi astype(float); xử lý NaN cẩn thận.
+def price_summary(prices: pd.Series) -> dict[str, float]:
+    """Thống kê nhiều phân vị trên cùng một tập giá hợp lệ."""
+    p25, p50, p75, p90 = prices.quantile([0.25, 0.5, 0.75, 0.9]).tolist()
+    return {
+        "median_price": p50,
+        "avg_price": prices.mean(),
+        "price_p75": p75,
+        "price_p90": p90,
+        "price_iqr": p75 - p25,
+    }
+
+
+def kpi_median_price(listings: pd.DataFrame) -> float:
+    return float(valid_prices(listings["price"]).median())
+
+
+def kpi_avg_price(listings: pd.DataFrame) -> float:
+    return float(valid_prices(listings["price"]).mean())
+
+
+def occupancy_summary(calendar: pd.DataFrame, window_days: int = 90) -> tuple[float, int]:
+    """Tỷ lệ ngày không sẵn sàng và số listing có đủ 90 ngày quan sát.
+
+    Cửa sổ bắt đầu từ ngày sớm nhất của từng listing. Mỗi cặp listing/ngày
+    chỉ tính một lần và giữ dòng đầu. Ngày không sẵn sàng có thể do host chặn.
     """
-    # Loại bỏ ký tự không phải số, dấu chấm hoặc dấu trừ. Giá AirBnb ở Lisbon có đơn vị Euro nên hàm cần bỏ mọi ký tự không phải số.
-    cleaned = series.astype(str).str.replace(r"[^0-9.\-]", "", regex=True) 
-    return pd.to_numeric(cleaned, errors="coerce")
-
-
-def kpi_median_price(listings: Any) -> float:
-    """Tính giá trung vị mỗi đêm từ bảng listings.
-
-    Args:
-        listings: DataFrame listings đã qua QA.
-
-    Returns:
-        Giá trung vị (float).
-
-    TODO (member phụ trách KPI): parse_price rồi lấy median; loại outlier
-          nếu nhóm thống nhất quy ước (ghi rõ quy ước vào docstring).
-    """
-    prices = parse_price(listings["price"])
-    """Quy ước: Loại giá NaN và giá âm, không cắt outlier."""
-    valid = prices[prices > 0]
-
-    # Nếu không có giá trị hợp lệ, in ra NaN
-    if valid.empty:
-        logger.warning("Không có giá hợp lệ!")
-        return float("nan")
-    return float(valid.median())
-
-
-def kpi_occupancy_rate(calendar: Any, window_days: int = 90) -> float:
-    """Tính tỷ lệ lấp đầy (occupancy) theo quy ước 90 ngày tới.
-
-    Quy ước: với mỗi listing, xem xét 90 ngày đầu của calendar;
-    một đêm bị đánh dấu không sẵn sàng ('f') được coi là "có khách".
-    Occupancy = tổng đêm 'f' / (số listing * 90).
-
-    Args:
-        calendar: DataFrame calendar đã qua QA.
-        window_days: Số ngày trong cửa sổ (mặc định 90).
-
-    Returns:
-        Tỷ lệ occupancy (0..1).
-
-    TODO (member phụ trách KPI): triển khai bằng pandas groupby;
-          cân nhắc loại các listing có window ngắn hơn 90 ngày.
-    """
-
-    # Kiểm tra và lấy các cột listing_id, date, available
-    required = {"listing_id", "date", "available"}
-    missing = required - set(calendar.columns)
-    if missing:
-        raise KeyError(f"Bảng calendar thiếu cột: {missing}")
-    df = calendar[["listing_id", "date", "available"]].copy()
-    df["date"] = pd.to_datetime(df["date"], errors="coerce")
-    # Loại bỏ các dòng có date NaT và duplicate (listing_id, date) bởi Calendar có thể có nhiều dòng cho cùng một listing_id và date (ví dụ, do cập nhật dữ liệu).
-    df = df.dropna(subset=["date"]).drop_duplicates(subset=["listing_id", "date"])
-    df["booked"] = df["available"].isin(["f", False])  # Đánh dấu booked là True nếu available là 'f' hoặc False. Cần sửa do bản gốc chỉ so với f, chưa xử lý False.
-    
-    # Tìm ngày sớm nhất và chỉ lấy các dòng trong 90 ngày kể từ ngày đó
-    start = df.groupby("listing_id")["date"].transform("min")
-    in_window = df["date"] < start + pd.Timedelta(days=window_days)
-    df = df[in_window]
-
-    # Đếm số đêm có khách, số đêm quan sát được cho mỗi listing và xử lý listing có window_days <= 90
-    per_listing = df.groupby("listing_id").agg(
-        # booked là tổng số đêm booked (True = 1, False = 0)
-        booked=("booked", "sum"),
-        nights=("date", "nunique"),
+    if calendar.empty or not calendar["available"].notna().any():
+        return float("nan"), 0
+    date = pd.to_datetime(calendar["date"], errors="coerce")
+    start = date.groupby(calendar["listing_id"], sort=False).transform("min")
+    in_window = date.lt(start + pd.Timedelta(days=window_days))
+    df = calendar.loc[in_window, ["listing_id", "available"]].assign(date=date[in_window])
+    df = df.drop_duplicates(subset=["listing_id", "date"])
+    df["unavailable"] = df["available"].isin(["f", False])
+    per_listing = df.groupby("listing_id", sort=False).agg(
+        unavailable=("unavailable", "sum"), nights=("date", "size")
     )
-    per_listing = per_listing[per_listing["nights"] >= window_days]
-
-    # Tính tỷ lệ
-    n_listings = len(per_listing)
+    complete = per_listing.loc[per_listing["nights"].eq(window_days)]
+    n_listings = len(complete)
     if n_listings == 0:
-        logger.warning("Không có listing nào đủ %d ngày!", window_days)
-        return float("nan")
-    return float(per_listing["booked"].sum() / (n_listings * window_days))
-
-def kpi_listing_growth(listings_by_snapshot: dict[str, Any]) -> dict[str, float]:
-    """Tính tốc độ tăng trưởng số listing giữa các snapshot.
-
-    Args:
-        listings_by_snapshot: Dict {snapshot: DataFrame listings}.
-
-    Returns:
-        Dict {snapshot: tỷ lệ tăng trưởng so với snapshot trước}.
-
-    TODO (member phụ trách KPI): sắp xếp snapshot theo thời gian rồi tính
-          (n_t - n_{t-1}) / n_{t-1}.
-    """
-    # growth là một dict để lưu trữ tỷ lệ tăng trưởng cho từng snapshot. prev là biến lưu số lượng listing của snapshot trước đó.
-    growth: dict[str, float] = {}
-    # snapshot gốc là none, vì vậy tỷ lệ tăng trưởng của snapshot đầu tiên sẽ là NaN.
-    prev = None
-    for snapshot in sorted(listings_by_snapshot):  # "YYYY-MM-DD" sắp xếp đúng theo thời gian
-        # Đếm số listing duy nhất trong snapshot hiện tại
-        n = listings_by_snapshot[snapshot]["id"].nunique()
-        # Tính tỷ lệ tăng trưởng so với snapshot trước đó. Nếu prev là None (snapshot đầu tiên), tỷ lệ tăng trưởng sẽ là NaN.
-        growth[snapshot] = (n - prev) / prev if prev else float("nan")
-        prev = n # Cập nhật prev cho snapshot tiếp theo
-    return growth # Trả về dict growth chứa tỷ lệ tăng trưởng cho từng snapshot
+        return float("nan"), 0
+    return float(complete["unavailable"].sum() / (n_listings * window_days)), n_listings
 
 
-def kpi_review_activity(reviews: Any) -> Any:
-    """Đếm số review mới theo tháng.
+def kpi_occupancy_rate(calendar: pd.DataFrame, window_days: int = 90) -> float:
+    return occupancy_summary(calendar, window_days)[0]
 
-    Args:
-        reviews: DataFrame reviews đã qua QA (có cột date).
 
-    Returns:
-        Series/DataFrame số review theo "YYYY-MM".
+def kpi_listing_growth(listings_by_snapshot: dict[str, pd.DataFrame]) -> dict[str, float]:
+    """Tăng trưởng số ID duy nhất giữa hai snapshot liên tiếp có dữ liệu."""
+    growth = {}
+    prev = 0
+    for snapshot, listings in sorted(listings_by_snapshot.items()):
+        count = listings["id"].nunique()
+        growth[snapshot] = (count - prev) / prev if count and prev else float("nan")
+        prev = count
+    return growth
 
-    TODO (member phụ trách KPI): parse cột date, groupby theo tháng.
-    """
-    # Chuyển định dạng cột date sang datetime, sau đó định dạng lại thành "YYYY-MM" để nhóm theo tháng. 
-    # Cuối cùng, đếm số lượng review cho mỗi tháng và sắp xếp theo chỉ số tháng.
+
+def kpi_review_activity(reviews: pd.DataFrame) -> pd.Series:
+    """Đếm review theo tháng ghi trong cột date."""
     months = pd.to_datetime(reviews["date"], errors="coerce").dt.strftime("%Y-%m")
     return months.value_counts().sort_index()
 
 
-# ---------------------------------------------------------------------------
-# Các KPI bổ sung (gợi ý)
-# ---------------------------------------------------------------------------
-
-
-def kpi_avg_price(listings: Any) -> float:
-    """Tính giá trung bình mỗi đêm từ bảng listings.
-
-    Bổ sung cho kpi_median_price: khoảng cách giữa avg và median
-    phản ánh mức độ bất bình đẳng giá (nếu avg >> median thì
-    có nhiều listing giá rất cao kéo trung bình lên).
-
-    Args:
-        listings: DataFrame listings đã qua QA (toàn bộ dữ liệu, không lọc).
-        listings: DataFrame listings đã qua QA.
-
-    Returns:
-        Giá trung bình (float).
-
-    TODO (member phụ trách KPI): parse_price rồi lấy mean;
-          cân nhắc loại outlier nếu đã thống nhất quy ước.
-    """
-    # Dùng hàm parse price nhằm làm sạch giá từ chuỗi sang số thực. 
-    # Sau đó, lọc ra các giá hợp lệ (lớn hơn 0) và tính trung bình. 
-    # Nếu không có giá hợp lệ, trả về NaN.
-    prices = parse_price(listings["price"])
-    valid = prices[prices > 0]
-    return float(valid.mean()) if not valid.empty else float("nan")
-
-
-def kpi_room_type_proportion(listings: Any) -> dict[str, float]:
-    """Tính tỷ lệ các loại phòng (room_type) trong thị trường.
-
-    Các loại điển hình: 'Entire home/apt', 'Private room', 'Shared room'.
-    Chỉ số này cho thấy sự thay đổi cấu trúc thị trường theo thời gian:
-    - Tăng Entire home/apt -> chuyên nghiệp hoá (multi-listings host).
-    - Tăng Private room   -> nhiều host lẻ cho thuê phòng trống.
-
-    Args:
-        listings: DataFrame listings đã qua QA (toàn bộ dữ liệu, không lọc).
-        listings: DataFrame listings đã qua QA (có cột room_type).
-
-    Returns:
-        Dict {room_type: tỷ lệ (0..1)}.
-
-    TODO (member phụ trách KPI): groupby room_type, đếm rồi chia tổng.
-    """
-    # Trả về tỷ lệ các loại phòng bằng cách sử dụng value_counts với normalize=True để nhận được tỷ lệ phần trăm.
-    # Kết quả được chuyển đổi thành dict.
+def kpi_room_type_proportion(listings: pd.DataFrame) -> dict[str, float]:
     return listings["room_type"].value_counts(normalize=True).to_dict()
 
 
-def kpi_minimum_nights_avg(listings: Any) -> float:
-    """Tính số đêm tối thiểu trung bình của các listing.
+def room_type_revenue_metrics(listings: pd.DataFrame):
+    """Doanh thu ước tính 365 ngày theo loại hình, dùng median làm thước đo chính."""
+    required = {"room_type", "estimated_revenue_l365d"}
+    if not required.issubset(listings.columns):
+        return
+    revenue = pd.to_numeric(listings["estimated_revenue_l365d"], errors="coerce")
+    data = listings.loc[revenue.notna(), ["room_type"]].copy()
+    data["revenue"] = revenue.loc[data.index]
+    for room_type, group in data.groupby("room_type", dropna=False):
+        label = "Unknown" if pd.isna(room_type) else str(room_type)
+        yield label, float(group["revenue"].median())
 
-    Minimum nights là ràng buộc quan trọng:
-    - Giá trị thấp (~1-3)  -> thị trường du lịch ngắn ngày.
-    - Giá trị cao (>7)     -> dấu hiệu tác động từ quy định pháp lý
-      (nhiều thành phố giới hạn cho thuê ngắn hạn) hoặc chuyển dịch
-      sang cho thuê dài hạn.
 
-    Args:
-        listings: DataFrame listings đã qua QA (toàn bộ dữ liệu, không lọc).
-        listings: DataFrame listings đã qua QA (có cột minimum_nights).
+def valid_minimum_nights(values: pd.Series) -> pd.Series:
+    nights = pd.to_numeric(values, errors="coerce")
+    return nights.where(nights.between(1, 365) & nights.mod(1).eq(0))
 
-    Returns:
-        Số đêm tối thiểu trung bình (float).
 
-    TODO (member phụ trách KPI): lấy cột minimum_nights, xử lý NaN,
-          tính mean; có thể loại outlier (ví dụ minimum_nights > 365).
-    """
-    # Chuyển cột minimum_nights sang dạng số thực, bỏ qua các giá trị không thể chuyển đổi (errors="coerce" sẽ chuyển chúng thành NaN).
-    nights = pd.to_numeric(listings["minimum_nights"], errors="coerce")
-    # Trả về giá trị trung bình của các giá trị hợp lệ (<= 365) để loại bỏ các outlier. 
-    # Nếu không có giá trị hợp lệ, trả về NaN.
-    return float(nights[nights <= 365].mean())
+def listing_policies(listings: pd.DataFrame) -> pd.DataFrame:
+    """Gắn nhóm host theo toàn bộ ID listing ở mốc này, trước khi lọc số đêm."""
+    policies = (
+        listings[["id", "host_id", "room_type", "minimum_nights"]]
+        .dropna(subset=["id"]).drop_duplicates("id").copy()
+    )
+    policies["minimum_nights"] = valid_minimum_nights(policies["minimum_nights"])
+    sizes = policies.groupby("host_id")["id"].transform("size")
+    policies["host_group"] = pd.cut(sizes, [0, 1, 4, np.inf], labels=HOST_GROUPS)
+    return policies
+
+
+def host_size_metrics(policies: pd.DataFrame):
+    known = policies.dropna(subset=["host_id"])
+    if known.empty:
+        return
+    hosts = known.drop_duplicates("host_id")
+    for group in HOST_GROUPS:
+        host_count = hosts["host_group"].eq(group).sum()
+        listing_count = known["host_group"].eq(group).sum()
+        yield "host_count_by_size", group, host_count
+        yield "host_share_by_size", group, host_count / len(hosts)
+        yield "listing_count_by_host_size", group, listing_count
+        yield "listing_share_by_host_size", group, listing_count / len(known)
+
+
+def paired_policy_metrics(first: pd.DataFrame, last: pd.DataFrame):
+    """So sánh cùng listing, rồi siết điều kiện ghép cho so sánh theo nhóm host."""
+    left = first.dropna(subset=["minimum_nights", "room_type"])
+    right = last.dropna(subset=["minimum_nights", "room_type"])
+    paired = left.merge(right, on=["id", "room_type"], suffixes=("_first", "_last"))
+    before, after = paired["minimum_nights_first"], paired["minimum_nights_last"]
+    if not paired.empty:
+        yield "minimum_nights_paired_count", "", len(paired)
+        for group, mask in (("lower", after.lt(before)), ("same", after.eq(before)),
+                            ("higher", after.gt(before))):
+            yield "minimum_nights_paired_change_count", group, mask.sum()
+
+    stable_host = paired["host_id_first"].notna() & paired["host_id_first"].eq(paired["host_id_last"])
+    stable_size = paired["host_group_first"].eq(paired["host_group_last"])
+    for group in HOST_GROUPS:
+        mask = stable_host & stable_size & paired["host_group_first"].eq(group)
+        if mask.any():
+            yield "short_stay_paired_host_count", group, mask.sum()
+            yield "short_stay_paired_host_share_first", group, before.loc[mask].le(2).mean()
+            yield "short_stay_paired_host_share_last", group, after.loc[mask].le(2).mean()
+
+
+def review_seasonality_metrics(reviews: pd.DataFrame, priced_ids: set[str],
+                               snapshot: str, start_year: int):
+    """Dùng cùng listing có giá hợp lệ ở mọi mốc có giá và có review trước kỳ."""
+    start = pd.Timestamp(year=start_year, month=1, day=1)
+    cutoff = pd.Timestamp(snapshot).replace(day=1)
+    dates = pd.to_datetime(reviews["date"], errors="coerce")
+    cohort = priced_ids.intersection(reviews.loc[dates.lt(start), "listing_id"])
+    if not cohort or cutoff <= start:
+        return
+    yield "review_seasonality_listing_count", "", len(cohort)
+    observed = dates.loc[reviews["listing_id"].isin(cohort) & dates.ge(start) & dates.lt(cutoff)]
+    months = pd.period_range(start, cutoff - pd.Timedelta(days=1), freq="M")
+    counts = observed.dt.to_period("M").value_counts().reindex(months, fill_value=0)
+    for month, count in counts.items():
+        yield "review_seasonality_monthly_count", str(month), count
+    for year in range(start_year, cutoff.year + 1):
+        if pd.Timestamp(year=year, month=6, day=1) <= cutoff:
+            jan_feb = counts.loc[f"{year}-01":f"{year}-02"].sum()
+            apr_may = counts.loc[f"{year}-04":f"{year}-05"].sum()
+            yield "review_seasonality_jan_feb_count", str(year), jan_feb
+            yield "review_seasonality_apr_may_count", str(year), apr_may
+            if jan_feb:
+                yield "review_seasonality_apr_may_ratio", str(year), apr_may / jan_feb
+
+
+def _calendar_policies(path: Path, decisions: list[QAResult], ids: set[str],
+                       dates: pd.DatetimeIndex) -> pd.DataFrame:
+    columns = ["listing_id", "date", "minimum_nights"]
+    if any(not r.passed and (r.rule == "file_readable" or (
+        r.decision == EXCLUDE_FROM_KPI and r.rule in {"missing_columns", "row_count"}
+    )) for r in decisions):
+        return pd.DataFrame(columns=columns)
+    date_strings = dates.strftime("%Y-%m-%d")
+    parts = []
+    with pd.read_csv(path, usecols=lambda col: col in columns, dtype=str,
+                     chunksize=500_000) as chunks:
+        for chunk in chunks:
+            if not set(columns).issubset(chunk.columns):
+                return pd.DataFrame(columns=columns)
+            parts.append(chunk.loc[chunk["listing_id"].isin(ids) & chunk["date"].isin(date_strings)])
+    if not parts:
+        return pd.DataFrame(columns=columns)
+    # Mỗi listing/ngày có một điều kiện để ghép. Giữ lần xuất hiện đầu như QA.
+    calendar = pd.concat(parts, ignore_index=True).drop_duplicates(["listing_id", "date"])
+    calendar["minimum_nights"] = valid_minimum_nights(calendar["minimum_nights"])
+    return calendar.dropna(subset=["minimum_nights"])
+
+
+def calendar_policy_metrics(first: pd.DataFrame, last: pd.DataFrame, folder: Path,
+                            snapshots: list[str], qa_report: Path, window: dict):
+    dates = pd.date_range(window["start"], periods=window["days"])
+    if dates.empty or dates[0] < pd.Timestamp(snapshots[-1]):
+        raise ValueError("Cửa sổ calendar cần có ngày và bắt đầu từ snapshot cuối trở đi")
+    keys = ["id", "room_type", "host_id"]
+    earlier = first.loc[first["minimum_nights"].gt(2)].dropna(subset=keys)
+    later = last.loc[last["minimum_nights"].le(2)].dropna(subset=keys)
+    ids = set(earlier.merge(later, on=keys)["id"])
+    if not ids:
+        return
+    calendars = []
+    for snapshot in (snapshots[0], snapshots[-1]):
+        decisions = load_kpi_decisions(qa_report, folder.name, snapshot, "calendar.csv.gz")
+        calendars.append(_calendar_policies(folder / snapshot / "calendar.csv.gz", decisions, ids, dates))
+    left, right = calendars
+    if left.empty or right.empty:
+        return
+    paired = left.merge(right, on=["listing_id", "date"], suffixes=("_first", "_last"))
+    per_listing = paired.assign(
+        first=paired["minimum_nights_first"].le(2),
+        last=paired["minimum_nights_last"].le(2),
+    ).groupby("listing_id").agg(days=("date", "size"), first=("first", "sum"), last=("last", "sum"))
+    complete = per_listing.loc[per_listing["days"].eq(len(dates))]
+    yield "short_stay_calendar_eligible_count", "", len(ids)
+    yield "short_stay_calendar_paired_count", "", len(complete)
+    if not complete.empty:
+        before, after = complete["first"], complete["last"]
+        yield "short_stay_calendar_days_avg", snapshots[0], before.mean()
+        yield "short_stay_calendar_days_avg", snapshots[-1], after.mean()
+        for group, mask in (("more", after.gt(before)), ("same", after.eq(before)),
+                            ("fewer", after.lt(before))):
+            yield "short_stay_calendar_change_count", group, mask.sum()
+
+
+def _read_for_comparison(
+    path: Path, decisions: list[QAResult], columns: list[str],
+) -> pd.DataFrame:
+    if any(r.rule == "file_readable" and not r.passed for r in decisions):
+        return pd.DataFrame(columns=columns)
+    return read_kpi_input(path, columns)
+
+
+def _compare_occupancy(
+    path: Path, decisions: list[QAResult], reference_ids: set[str] | None = None,
+) -> tuple[tuple[float, int], tuple[float, int]]:
+    calendar = _read_for_comparison(
+        path, decisions, ["listing_id", "date", "available", "minimum_nights", "maximum_nights", "price"]
+    )
+    before = occupancy_summary(calendar)
+    if not any(not r.passed and r.decision == EXCLUDE_FROM_KPI for r in decisions):
+        return before, before
+    return before, occupancy_summary(filter_for_kpi(calendar, decisions, reference_ids=reference_ids))
+
 
 def run(config: dict[str, Any]) -> None:
-    """Tính tất cả KPI cho main city và control city rồi lưu ra data/processed/.
-
-    Args:
-        config: Dict cấu hình đã qua load_config().
-
-    TODO (member phụ trách KPI): nạp dữ liệu đã QA (TOÀN BỘ, không lọc),
-          gọi các hàm kpi_*, gộp kết quả và ghi parquet/csv; đảm bảo dùng
-          seed từ config cho mọi bước chọn mẫu.
-    """
-    logger.info("Bước KPI — TODO: triển khai đầy đủ.")
-    # raw_dir và out_dir được xác định từ cấu hình, nơi lưu trữ dữ liệu gốc và dữ liệu đã xử lý.
+    """Ghi KPI sau QA và bảng so sánh trước/sau trên từng snapshot."""
     raw_dir = Path(config["paths"]["raw_dir"])
     out_dir = Path(config["paths"]["processed_dir"])
-    rows = []  # mỗi phần tử: (city, snapshot, kpi, group, value)
-    # Duyệt main city (Lisbon) rồi control city (Porto). Tên thành phố và
-    # snapshot đều lấy từ yaml -> giảng viên đổi config là chạy được, không sửa code.
+    reports_dir = Path(config["paths"]["reports_dir"])
+    qa_report = reports_dir / "qa_report.csv"
+    price_factor = (config.get("qa") or {}).get("price_factor", 10.0)
     city = config["city"]["main"]["name"]
-    listings_by_snapshot = {}  # giữ lại để tính listing_growth sau vòng lặp
- 
-    # Snapshot dạng "YYYY-MM-DD" -> sorted() xếp từ cũ đến mới
-    for snapshot in sorted(config["city"]["main"]["snapshots"]):
-        folder = raw_dir / city / snapshot  # ví dụ data/raw/lisbon/2026-06-23/
-        # Chỉ đọc các cột cần dùng (listings có ~80 cột, calendar hàng triệu dòng).
-        # id đọc dạng chuỗi vì id Airbnb ~18 chữ số, đọc thành số sẽ bị làm tròn.
-        listings = pd.read_csv(
-            folder / "listings.csv.gz", dtype={"id": str},
-            usecols=["id", "price", "room_type", "minimum_nights", "neighbourhood_cleansed"])
-        calendar = pd.read_csv(
-            folder / "calendar.csv.gz", usecols=["listing_id", "date", "available"])
-        listings_by_snapshot[snapshot] = listings
- 
-        # KPI tổng hợp: cả main và control. Mỗi KPI = một con số / snapshot.
-        summary = {
-            "median_price": kpi_median_price(listings),
-            "avg_price": kpi_avg_price(listings),
-            "minimum_nights_avg": kpi_minimum_nights_avg(listings),
-            "occupancy_rate": kpi_occupancy_rate(calendar),
-        }
-        for kpi, value in summary.items():
-            rows.append((city, snapshot, kpi, "", value))
-        # Tỷ lệ loại phòng: mỗi room_type một dòng, tên loại phòng ở cột group
+    rows = []
+    comparison = []
+    listings_by_snapshot = {}
+    policy_endpoints = {}
+    priced_cohort = None
+    analysis = config.get("kpi", {})
+    base_median = float("nan")
+
+    snapshots = sorted(config["city"]["main"]["snapshots"])
+    for snapshot in snapshots:
+        logger.info("Tính KPI %s/%s", city, snapshot)
+        folder = raw_dir / city / snapshot
+        listing_rules = load_kpi_decisions(qa_report, city, snapshot, "listings.csv.gz")
+        raw_listings = _read_for_comparison(
+            folder / "listings.csv.gz", listing_rules,
+            [
+                "id", "price", "room_type", "minimum_nights", "maximum_nights",
+                "accommodates", "bedrooms", "beds", "latitude", "longitude",
+                "review_scores_rating", "number_of_reviews", "first_review", "last_review",
+                "host_id", "neighbourhood_cleansed", "estimated_revenue_l365d",
+            ],
+        )
+        reference_ids = set(raw_listings["id"].dropna().astype(str).str.strip())
+        # Giá thiếu hoặc ngoại lai chỉ ảnh hưởng KPI cần cột giá.
+        listings = filter_for_kpi(raw_listings, [r for r in listing_rules if r.rule != "price_range"])
+        priced = filter_for_kpi(raw_listings, listing_rules, price_factor)
+        listings_by_snapshot[snapshot] = listings[["id"]]
+        before_prices = valid_prices(raw_listings["price"])
+        after_prices = valid_prices(priced["price"])
+        priced_ids = set(priced.loc[after_prices.index, "id"].dropna())
+        if priced_ids:
+            priced_cohort = priced_ids if priced_cohort is None else priced_cohort & priced_ids
+        summary = price_summary(after_prices)
+        if snapshot == snapshots[0]:
+            base_median = summary["median_price"]
+        summary["price_index_vs_first_snapshot"] = (
+            100 * summary["median_price"] / base_median if pd.notna(base_median) else float("nan")
+        )
+        summary["listing_count"] = listings["id"].nunique() if not listings.empty else float("nan")
+        summary["priced_listing_count"] = len(priced_ids)
+        policies = listing_policies(listings)
+        if snapshot in (snapshots[0], snapshots[-1]):
+            policy_endpoints[snapshot] = policies
+        nights = policies["minimum_nights"].dropna()
+        summary["minimum_nights_valid_count"] = len(nights)
+        summary["short_stay_count"] = nights.le(2).sum()
+        summary["short_stay_share"] = nights.le(2).mean()
+        rows.extend((city, snapshot, *metric) for metric in host_size_metrics(policies))
+
+        occupancy_before, occupancy_after = _compare_occupancy(
+            folder / "calendar.csv.gz",
+            load_kpi_decisions(qa_report, city, snapshot, "calendar.csv.gz"),
+            reference_ids,
+        )
+        summary["occupancy_rate"] = occupancy_after[0]
+        rows.extend((city, snapshot, kpi, "", value) for kpi, value in summary.items())
+        comparison.extend([
+            (city, snapshot, "median_price", before_prices.median(), summary["median_price"],
+             len(before_prices), len(after_prices)),
+            (city, snapshot, "avg_price", before_prices.mean(), summary["avg_price"],
+             len(before_prices), len(after_prices)),
+            (city, snapshot, "occupancy_rate", occupancy_before[0], occupancy_after[0],
+             occupancy_before[1], occupancy_after[1]),
+        ])
+
         for room, share in kpi_room_type_proportion(listings).items():
             rows.append((city, snapshot, "room_type_proportion", room, share))
- 
-        # KPI chi tiết: chỉ main city
-        # Theo khu vực: giá trung vị của từng khu (dùng lại kpi_median_price)
-        for area, group in listings.groupby("neighbourhood_cleansed"):
-            rows.append((city, snapshot, "median_price_by_area", area, kpi_median_price(group)))
-        # Theo thời gian: số review mỗi tháng (bỏ cột comments cho nhẹ)
-        reviews = pd.read_csv(folder / "reviews.csv.gz", usecols=["id", "date"])
+        for room, revenue in room_type_revenue_metrics(listings):
+            rows.append((city, snapshot, "estimated_revenue_by_room_type", room, revenue))
+        areas = priced.loc[after_prices.index, "neighbourhood_cleansed"]
+        for area, prices in after_prices.groupby(areas):
+            rows.append((city, snapshot, "median_price_by_area", area, prices.median()))
+
+        reviews = load_for_kpi(
+            folder / "reviews.csv.gz",
+            load_kpi_decisions(qa_report, city, snapshot, "reviews.csv.gz"),
+            ["id", "listing_id", "reviewer_id", "date", "comments"],
+            reference_ids=reference_ids,
+        )
         for month, count in kpi_review_activity(reviews).items():
             rows.append((city, snapshot, "review_activity", month, count))
- 
-    # Tăng trưởng cần đủ các snapshot -> tính sau vòng lặp (snapshot đầu = NaN)
-    for snapshot, growth in kpi_listing_growth(listings_by_snapshot).items():
-        rows.append((city, snapshot, "listing_growth", "", growth))
- 
-    # KPI dùng kết quả LLM (chỉ main city). Đọc cache của llm.py; nếu chưa có
-    # (chưa chạy llm hoặc --skip-llm mà chưa có cache) thì chỉ báo, phần còn lại vẫn chạy.
-    main = config["city"]["main"]
-    llm_file = Path(config["llm"]["cache_file"])
-    if llm_file.is_file():
-        # isin(...) cho True/False từng review; mean() = tỷ lệ review tiêu cực
-        share = pd.read_parquet(llm_file)["sentiment"].isin(["neg", "negative"]).mean()
-        rows.append((main["name"], max(main["snapshots"]), "negative_review_share", "", share))
-    else:
-        logger.warning("Bỏ qua negative_review_share: cần kết quả LLM (%s)", llm_file)
- 
-    # Ghi mỗi thành phố ra một file: kpi_lisbon.csv, kpi_porto.csv
-    out_dir.mkdir(parents=True, exist_ok=True)
+        start_year = analysis.get("review_seasonality_start_year")
+        if snapshot == snapshots[-1] and priced_cohort and start_year is not None:
+            seasonality = review_seasonality_metrics(reviews, priced_cohort, snapshot, start_year)
+            for metric, group, value in seasonality:
+                if metric == "review_seasonality_apr_may_ratio":
+                    rows.append((city, snapshot, "review_seasonality_ratio", group, value))
+        del reviews
+
+    # Các phép ghép listing vẫn được dùng để kiểm tra luận điểm trong code và báo cáo QA,
+    # nhưng không xuất thành KPI riêng để bảng KPI giữ được 8 nhóm chỉ số chính.
+
+    # Chỉ giữ 8 nhóm KPI phục vụ báo cáo. Các số đếm thành phần được gắn vào
+    # cùng nhóm host_concentration để vẫn kiểm tra được mẫu số khi đọc bảng.
     result = pd.DataFrame(rows, columns=["city", "snapshot", "kpi", "group", "value"])
-    for city, part in result.groupby("city"):
-        part.to_csv(out_dir / f"kpi_{city}.csv", index=False)
-        logger.info("Đã ghi %s (%d dòng)", out_dir / f"kpi_{city}.csv", len(part))
+    host_metric_names = {
+        "host_share_by_size": "host_share",
+        "listing_share_by_host_size": "listing_share",
+        "host_count_by_size": "host_count",
+        "listing_count_by_host_size": "listing_count",
+    }
+    host_mask = result["kpi"].isin(host_metric_names)
+    result.loc[host_mask, "group"] = (
+        result.loc[host_mask, "kpi"].map(host_metric_names).astype(str)
+        + ":" + result.loc[host_mask, "group"].astype(str)
+    )
+    result.loc[host_mask, "kpi"] = "host_concentration"
+    keep = {"median_price", "avg_price", "listing_count", "occupancy_rate", "review_activity", "short_stay_share",
+            "host_concentration", "room_type_proportion", "review_seasonality_ratio",
+            "estimated_revenue_by_room_type"}
+    result = result.loc[result["kpi"].isin(keep)].copy()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    result.to_csv(out_dir / f"kpi_{city}.csv", index=False)
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    audit = pd.DataFrame(comparison, columns=[
+        "city", "snapshot", "kpi", "before", "after", "n_before", "n_after",
+    ])
+    audit["delta"] = audit["after"] - audit["before"]
+    audit.to_csv(reports_dir / "qa_kpi_comparison.csv", index=False)

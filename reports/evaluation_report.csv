@@ -1,2 +1,0 @@
-﻿method,n_hand_labels,n_evaluated,n_predicted,n_abstained,coverage,accuracy,precision,recall,f1
-baseline,100,100,100,0,1.0,0.87,0.4188034188034188,0.4146067415730337,0.416374269005848

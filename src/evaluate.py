@@ -129,12 +129,16 @@ def run(config: dict[str, Any]) -> Any:
     predictions: dict[str, pd.DataFrame] = {}
     if llm_file.is_file():
         # Không chấm kết quả từ model/prompt cũ như kết quả cấu hình hiện tại.
-        from src.llm import DEFAULT_MODEL, PROMPT_VERSION
+        from src.llm import PROMPT_VERSION
 
         cached = pd.read_parquet(llm_file)
-        if {"model", "prompt_version"}.issubset(cached.columns):
+        configured_model = str(llm_config.get("model", "")).strip()
+        if not configured_model:
+            logger.warning("Bỏ qua đánh giá LLM vì thiếu llm.model trong config.")
+            compatible = cached.iloc[0:0].copy()
+        elif {"model", "prompt_version"}.issubset(cached.columns):
             compatible = cached[
-                cached["model"].eq(llm_config.get("model", DEFAULT_MODEL))
+                cached["model"].eq(configured_model)
                 & cached["prompt_version"].eq(PROMPT_VERSION)
             ].copy()
             if not compatible.empty:

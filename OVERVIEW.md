@@ -54,7 +54,7 @@ Pipeline bao gồm: tải dữ liệu → kiểm tra chất lượng (QA) trên 
 |--------|-----------|-----------------|-----------------|
 | `download.py` | Tải 4 snapshot × 3 bảng (listings, calendar, reviews) + geojson | URL từ config | `data/raw/<city>/<snapshot>/` |
 | `qa.py` | Chạy bộ quy tắc QA trên toàn bộ dữ liệu (không lọc) | `data/raw/` | `reports/qa_report.csv` |
-| `kpi.py` | Tính 7 KPI (median_price, avg_price, room_type_proportion, occupancy_rate, listing_growth, review_activity, minimum_nights_avg) | `data/raw/` (full, đã QA) | `data/processed/kpi_*.parquet` |
+| `kpi.py` | Tính KPI thị trường và đo độ nhạy với quyết định QA | Dữ liệu gốc và `reports/qa_report.csv` | `data/processed/kpi_*.csv`, `reports/qa_kpi_comparison.csv` |
 | `llm.py` | Gọi Gemini API để trích xuất sentiment + chủ đề từ reviews | `data/assignments/` (file review đã chọn) | `data/processed/llm_results.parquet` |
 | `baseline.py` | Baseline rule-based (regex + từ điển sentiment) | `data/assignments/` (file review đã chọn) | `reports/baseline_results.parquet` |
 | `evaluate.py` | So sánh LLM & baseline vs hand labels | `data/samples/hand_labels.csv` | Metrics (accuracy, precision, recall, f1) |
@@ -63,21 +63,64 @@ Pipeline bao gồm: tải dữ liệu → kiểm tra chất lượng (QA) trên 
 Quy ước sentiment dùng chung: `pos` / `mixed` / `neg`, trong đó `mixed` là
 vừa khen vừa chê, không đồng nghĩa với `neutral`. Baseline không đủ tín hiệu
 thì để trống dự đoán (abstain); evaluator vẫn tính trường hợp này là sai.
-Xem [quy ước nhãn, phạm vi mẫu LLM và kết quả đánh giá](reports/evaluation_notes.md).
+Quy ước nhãn và phạm vi mẫu LLM được mô tả trong `src/sentiment.py`, cấu hình
+và file dữ liệu mẫu. Các báo cáo đánh giá được sinh lại trong `reports/` khi
+chạy pipeline.
+
+Báo cáo `reports/qa_report.csv` có cột `decision`: `giữ` hoặc `loại khỏi KPI`.
+Với luật lỗi, quyết định mặc định lấy từ `qa.decisions` trong cấu hình; luật
+đạt luôn được giữ. `row_count` chỉ cảnh báo nên mặc định giữ. ID trống, giá
+không hợp lệ và các lần xuất hiện trùng sau bản ghi đầu tiên bị loại khỏi
+bản sao dùng cho KPI; file không đọc được hoặc thiếu cột bắt buộc bị loại
+cả bảng. Một dòng bị nhiều luật loại chỉ được tính một lần khi lọc.
+
+`qa.py` cung cấp `mark_for_kpi()` để xem quyết định ở từng dòng,
+`filter_for_kpi()` để lấy các dòng được giữ, `load_kpi_decisions()` và
+`load_for_kpi()` để đọc quyết định và dữ liệu. `kpi.run()` dùng các hàm này
+trước khi tính thống kê. Quyết định cho `price_range` chỉ áp dụng cho thống
+kê giá. Listing thiếu giá vẫn được tính trong quy mô, tăng trưởng và cơ cấu
+loại phòng nếu đạt các kiểm tra dành cho các KPI đó. Dữ liệu trong `data/raw`
+luôn được giữ nguyên.
+
+Có thể chỉnh `decision` theo từng city/snapshot/table/rule trong báo cáo rồi
+chạy riêng `kpi.run(config)`. Lần chạy `qa.run(config)` tiếp theo sẽ tạo lại
+báo cáo theo `qa.decisions`; muốn lưu chính sách lâu dài cần sửa cấu hình.
 
 ## Các KPI
 
-Hệ thống gồm **7 KPI** (định nghĩa trong `configs/<city>.yaml → kpi.metrics`):
+Danh mục KPI chính nằm ở `kpi.metrics` trong cấu hình.
 
 | KPI | Nguồn | Ý nghĩa |
 |-----|-------|---------|
 | `median_price` | listings | Giá trung vị mỗi đêm theo snapshot |
-| `avg_price` | listings | Giá trung bình mỗi đêm (chênh lệch với median → bất bình đẳng giá) |
+| `avg_price` | listings | Giá trung bình mỗi đêm theo snapshot |
+| `price_p75`, `price_p90` | listings | Phân vị 75 và 90 của giá mỗi đêm |
+| `price_iqr` | listings | P75 − P25, độ rộng của 50% giá ở giữa |
+| `price_index_vs_first_snapshot` | listings | 100 × giá trung vị của mốc hiện tại / giá trung vị của mốc đầu |
+| `listing_count`, `priced_listing_count` | listings | Số ID listing duy nhất và số ID có giá hợp lệ sau QA |
 | `room_type_proportion` | listings | Tỷ lệ loại phòng (Entire home/apt, Private room, Shared room) |
-| `occupancy_rate` | calendar | Tỷ lệ đêm có khách (quy ước 90 ngày) |
+| `occupancy_rate` | calendar | Tỷ lệ đêm không sẵn sàng trong cửa sổ 90 ngày, gồm cả các đêm host chặn |
 | `listing_growth` | listings | Tăng trưởng số listing giữa các snapshot |
 | `review_activity` | reviews | Số review mới theo tháng |
-| `minimum_nights_avg` | listings | Số đêm tối thiểu trung bình (phản ánh tác động quy định pháp lý) |
+| `review_seasonality_monthly_count` | reviews, listings | Số review theo tháng đầy đủ của nhóm listing cố định, có giá ở các mốc có dữ liệu giá và đã có review trước năm 2024 |
+| `short_stay_share` | listings | Tỷ lệ yêu cầu 1–2 đêm trên listing có số đêm tối thiểu hợp lệ (số nguyên từ 1 đến 365) |
+| `host_share_by_size`, `listing_share_by_host_size` | listings | Tỷ trọng host và listing trong từng nhóm quy mô host (1, 2–4, 5+) |
+| `minimum_nights_paired_change_count` | listings | Số listing giảm, giữ nguyên hoặc tăng mức tối thiểu, ghép hai mốc theo ID và loại phòng |
+| `short_stay_paired_host_share_first`, `short_stay_paired_host_share_last` | listings | Tỷ lệ 1–2 đêm hai đầu kỳ trên cùng listing, giữ nguyên host, loại phòng và nhóm quy mô |
+| `short_stay_calendar_days_avg` | calendar, listings | Số ngày nhận phòng trung bình có mức tối thiểu 1–2 đêm, tính trên listing đã hạ mức tối thiểu xuống 1–2 đêm và có đủ dữ liệu lịch ở hai mốc |
+
+Khi snapshot không có giá hợp lệ, các KPI giá để trống. Nếu mốc đầu thiếu
+trung vị, toàn bộ chuỗi chỉ số giá để trống. Hình
+`figures/temporal_price_distribution.png` giữ khoảng trống ở các mốc thiếu giá.
+
+`reports/qa_kpi_comparison.csv` và `figures/qa_before_after.png` so sánh
+trung vị, trung bình và tỷ lệ đêm không sẵn sàng theo từng snapshot. Cả hai
+phía dùng cùng công thức. Với giá, phía trước QA lấy mọi giá dương hữu hạn,
+phía sau áp dụng quyết định QA. Với calendar, mỗi listing cần đủ 90 ngày
+quan sát và mỗi cặp listing/ngày chỉ tính một lần ở cả hai phía. `n_before`
+và `n_after` là số giá dùng để tính thống kê giá hoặc số listing đủ ngày
+để tính tỷ lệ. `delta` là giá trị sau trừ trước, tính bằng EUR/đêm cho giá
+và tỷ lệ từ 0 đến 1 cho calendar.
 
 ## Cài đặt môi trường
 
