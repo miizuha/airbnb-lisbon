@@ -19,8 +19,8 @@
 | 3 |           | —                  | `src/kpi.py`: đánh dấu `booked = True` khi `available` là `'f'` **hoặc** `False`                                                        | Nhóm C07                    | 2026-11-09 |
 | 4 |           | —                  | `configs/lisbon.yaml`: chỉnh đường dẫn, thông số sao cho đúng thư mục/snapshot của nhóm                                         | Nhóm C07                    | 2026-11-09 |
 | 5 |           | —                  | `src/baseline.py`: rà soát, chỉnh lại threshold cho hợp lý và đổi so sánh "=" thành sai số tuyệt đối khi gán nhãn `neutral` | Nhóm C07                    | 2026-11-09 |
-| 6 | Codex | GPT-6 | Khôi phục 63 review ID theo nội dung; thống nhất pos/mixed/neg; chạy lại baseline/evaluate, bổ sung kiểm tra và giải thích phạm vi đánh giá LLM | Người dùng trong phiên Codex | 2026-11-15 |
-| 7 | Codex | GPT-6 | Theo yêu cầu tăng max_reviews lên 2.500; kiểm tra đủ 100 ID gán tay trong tập đầu vào LLM và cập nhật giải thích phạm vi | Người dùng trong phiên Codex | 2026-11-15 |
+| 6 | Codex | GPT-6 | Khôi phục 63 review ID theo nội dung; thống nhất pos/mixed/neg; chạy lại baseline/evaluate, bổ sung kiểm tra và giải thích phạm vi đánh giá LLM | Ngọc Bách | 2026-11-15 |
+| 7 | Codex | GPT-6 | Theo yêu cầu tăng max_reviews lên 2.500; kiểm tra đủ 100 ID gán tay trong tập đầu vào LLM và cập nhật giải thích phạm vi | Ngọc Bách | 2026-11-15 |
 | 8 | Claude (Anthropic) | Claude Sonnet 5.5 Medium | `lisbon.yaml`: đổi cấu hình template Bangkok sang Lisbon/Porto, sửa snapshot về định dạng YYYY-MM-DD | Kiến Anh | 2026-10-04 |
 | 9 | Claude (Anthropic) | Claude Sonnet 5.5 Medium | `config_loader.py`: import `re`/`datetime`, các trường bắt buộc của `paths`, hàm `_get`, `_check_tables`, `_check_city`, sửa `_validate` (project, city, paths, control city, download/llm/evaluate) | Kiến Anh | 2026-10-04 |
 | 10 | Claude (Anthropic) | Claude Sonnet 5.5 Medium | `download.py`: `_KEY_COLUMNS`, sửa `working_url`, `build_urls`, `download_file`, thêm `_has`, `verify_file`, viết `run` | Kiến Anh | 2026-10-04 |
@@ -129,20 +129,29 @@
 - **Dùng cho:** `src/kpi.py`
 - **Kết quả & điều chỉnh:** AI chỉ ra lỗi của `parse_price` và `kpi_occupancy_rate`, rồi viết hàm `run`. Bản đầu quá phức tạp (xem mục 3, Lỗi 6).
 
+### Prompt 9— "Hoàn thành các hàm trong qa.py"
 
-### Prompt 8 — Hoàn thiện và giải thích các hàm trong llm.py
-
-- **Người dùng:** Bảo Anh
+- **Người dùng:** Sỹ Đức
 - **Prompt gốc:**
 
   ```
-  Hoàn thiện và giải thích rõ từng hàm trong llm.py.
+  Phân tích file qa.py, đề xuất cấu trúc các hàm cho các luật kiểm tra số lượng dòng dữ liệu, ID, cột, giá trị bất thường và hỗ trợ viết code cho các luật kiểm tra chất lượng dữ liệu.
   ```
 
-- **Dùng cho:** `src/llm.py`
-- **Kết quả & điều chỉnh:** AI hoàn thiện các hàm có sẵn đồng thời giải thích rõ chức năng và cách hoạt động của từng hàm. 
+- **Dùng cho:** `src/qa.py`
+- **Kết quả & điều chỉnh:** AI hỗ trợ thiết kế cấu trúc QAResult và triển khai các luật kiểm tra. Nhóm rà soát, điều chỉnh logic để phù hợp với dữ liệu và đảm bảo chỉ đánh dấu lỗi, không tự động xóa dữ liệu.
+ 
+### Prompt 10— "Tinh chỉnh trực quan hóa trong viz.py"
 
+- **Người dùng:** Sỹ Đức
+- **Prompt gốc:**
 
+  ```
+  Dựa trên code có sẵn trong viz.py, kiểm tra và sửa các cấu trúc dữ liệu chưa phù hợp, đồng thời tinh chỉnh các thông số matplotlib để biểu đồ dễ nhìn và trực quan hơn. Giữ nguyên cấu trúc tổng thể của code base.
+  ```
+
+- **Dùng cho:** `src/viz.py`
+- **Kết quả & điều chỉnh:** AI hỗ trợ sửa cấu trúc và cách xử lý dữ liệu đầu vào chưa phù hợp, đồng thời tinh chỉnh kích thước biểu đồ, màu sắc, tiêu đề, nhãn trục và chú thích. Sau đó, nhóm kiểm tra lại kết quả trực quan hóa và tính đúng đắn của dữ liệu..
 ---
 
 ## 3. Các lỗi thực tế mà AI gây ra (bắt buộc trung thực)
