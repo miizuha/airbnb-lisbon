@@ -128,7 +128,29 @@
 - **Dùng cho:** `src/kpi.py`
 - **Kết quả & điều chỉnh:** AI chỉ ra lỗi của `parse_price` và `kpi_occupancy_rate`, rồi viết hàm `run`. Bản đầu quá phức tạp (xem mục 3, Lỗi 6).
 
+### Prompt 9— "Hoàn thành các hàm trong qa.py"
 
+- **Người dùng:** Sỹ Đức
+- **Prompt gốc:**
+
+  ```
+  Phân tích file qa.py, đề xuất cấu trúc các hàm cho các luật kiểm tra số lượng dòng dữ liệu, ID, cột, giá trị bất thường và hỗ trợ viết code cho các luật kiểm tra chất lượng dữ liệu.
+  ```
+
+- **Dùng cho:** `src/qa.py`
+- **Kết quả & điều chỉnh:** AI hỗ trợ thiết kế cấu trúc QAResult và triển khai các luật kiểm tra. Nhóm rà soát, điều chỉnh logic để phù hợp với dữ liệu và đảm bảo chỉ đánh dấu lỗi, không tự động xóa dữ liệu.
+ 
+### Prompt 10— "Tinh chỉnh trực quan hóa trong viz.py"
+
+- **Người dùng:** Sỹ Đức
+- **Prompt gốc:**
+
+  ```
+  Dựa trên code có sẵn trong viz.py, kiểm tra và sửa các cấu trúc dữ liệu chưa phù hợp, đồng thời tinh chỉnh các thông số matplotlib để biểu đồ dễ nhìn và trực quan hơn. Giữ nguyên cấu trúc tổng thể của code base.
+  ```
+
+- **Dùng cho:** `src/viz.py`
+- **Kết quả & điều chỉnh:** AI hỗ trợ sửa cấu trúc và cách xử lý dữ liệu đầu vào chưa phù hợp, đồng thời tinh chỉnh kích thước biểu đồ, màu sắc, tiêu đề, nhãn trục và chú thích. Sau đó, nhóm kiểm tra lại kết quả trực quan hóa và tính đúng đắn của dữ liệu..
 ---
 
 ## 3. Các lỗi thực tế mà AI gây ra (bắt buộc trung thực)
