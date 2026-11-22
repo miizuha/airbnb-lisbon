@@ -68,6 +68,7 @@ python -c "import nltk; nltk.download('vader_lexicon')"
 - `qa`: danh sách 31 luật QA, ngưỡng giá (`price_factor: 10.0`, tức 10 × P99), độ phủ lịch tối thiểu 365 ngày, tỷ lệ review rỗng tối đa 10% và quyết định xử lý cho từng luật.
 - `kpi`: danh sách KPI và tham số (năm bắt đầu tính mùa vụ review, cửa sổ lịch cho phân tích kỳ ở ngắn).
 - `llm`: model `gemini-3.5-flash-lite`, 50 review mỗi lần gọi, tối đa 2.500 review, tệp mẫu `data/assignments/reviews_C07_G13_LLM_2500.csv`, tệp cache, trần chi phí 5 USD và đơn giá token.
+- `baseline`: dùng VADER cùng từ điển bổ sung tại `data/processed/sentiment_lexicon.csv`; đây là file đầu vào tĩnh được commit để mọi thành viên chạy cùng một baseline.
 - `evaluate`: tệp nhãn tay `data/samples/hand_labels.csv` và các chỉ số accuracy, precision, recall, F1.
 
 Muốn đổi thành phố hoặc snapshot thì sửa các mục trên, hoặc tạo một tệp YAML mới trong `configs/` rồi truyền vào `--config`.
@@ -105,6 +106,7 @@ python run_pipeline.py --config configs/lisbon.yaml --skip-llm
 | QA | `reports/qa_report.csv`, `reports/qa_kpi_comparison.csv` |
 | KPI | `data/processed/kpi_lisbon.csv`, `reports/neighbourhood_price_summary.csv` |
 | Kết quả LLM | `data/processed/llm_results.parquet`, `data/processed/llm_cost_report.json` |
+| Từ điển baseline | `data/processed/sentiment_lexicon.csv` |
 | Baseline và đánh giá | `reports/baseline_results.parquet`, `reports/evaluation_report.csv` |
 | Hình | `figures/`: `qa_before_after.png`, `temporal_price_distribution.png`, `spatial_median_price.png`, `temporal_review_activity.png`, `review_seasonality.png`, `temporal_room_type_proportion.png`, `price_by_room_type.png`, `room_type_revenue.png`, `host_concentration.png`, `short_stay_policies.png`, `short_stay_calendar.png`, `llm_sentiment.png`, `llm_aspects.png`, `review_analysis_baseline_llm.png` |
 

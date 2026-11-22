@@ -1,6 +1,11 @@
-# Dữ liệu gốc & đã xử lý (tải lại bằng pipeline, không commit lên repo)
+# Dữ liệu gốc & kết quả sinh ra trong lúc chạy pipeline không commit lên repo.
 data/raw/
 data/processed/
+# Từ điển sentiment là đầu vào tĩnh được config tham chiếu, nên phải commit.
+!data/processed/
+data/processed/*
+!data/processed/.gitkeep
+!data/processed/sentiment_lexicon.csv
 # Hand labels thì VẪN commit (data/samples/ không bị bỏ qua)
 
 # Sản phẩm sinh ra khi chạy pipeline (không commit)

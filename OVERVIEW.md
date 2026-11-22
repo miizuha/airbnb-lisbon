@@ -56,7 +56,7 @@ Pipeline bao gồm: tải dữ liệu → kiểm tra chất lượng (QA) trên 
 | `qa.py` | Chạy bộ quy tắc QA trên toàn bộ dữ liệu (không lọc) | `data/raw/` | `reports/qa_report.csv` |
 | `kpi.py` | Tính KPI thị trường và đo độ nhạy với quyết định QA | Dữ liệu gốc và `reports/qa_report.csv` | `data/processed/kpi_*.csv`, `reports/qa_kpi_comparison.csv` |
 | `llm.py` | Gọi Gemini API để trích xuất sentiment + chủ đề từ reviews | `data/assignments/` (file review đã chọn) | `data/processed/llm_results.parquet` |
-| `baseline.py` | Baseline rule-based (regex + từ điển sentiment) | `data/assignments/` (file review đã chọn) | `reports/baseline_results.parquet` |
+| `baseline.py` | Baseline rule-based (VADER + từ điển sentiment bổ sung) | `data/assignments/` và `data/processed/sentiment_lexicon.csv` | `reports/baseline_results.parquet` |
 | `evaluate.py` | So sánh LLM & baseline vs hand labels | `data/samples/hand_labels.csv` | Metrics (accuracy, precision, recall, f1) |
 | `viz.py` | Vẽ 4 nhóm hình (spatial, temporal, comparison, llm) | Các kết quả ở trên | `figures/` |
 

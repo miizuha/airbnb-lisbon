@@ -53,6 +53,43 @@ airbnb_lexicon: dict[str, float] = {
 _DEFAULT_THRESHOLD: float = 0.05
 
 
+def _load_lexicon(config: dict[str, Any]) -> dict[str, float]:
+    """Đọc từ điển bổ sung từ config, có fallback về từ điển tích hợp."""
+    configured_path = config.get("baseline", {}).get("lexicon_file")
+    if not configured_path:
+        return airbnb_lexicon
+
+    lexicon_path = Path(configured_path)
+    if not lexicon_path.is_absolute():
+        lexicon_path = Path(__file__).resolve().parent.parent / lexicon_path
+    if not lexicon_path.is_file():
+        logger.warning(
+            "Không tìm thấy lexicon_file=%s; dùng từ điển tích hợp.",
+            lexicon_path,
+        )
+        return airbnb_lexicon
+
+    try:
+        lexicon_frame = pd.read_csv(lexicon_path, encoding="utf-8-sig")
+        required_columns = {"term", "score"}
+        if not required_columns.issubset(lexicon_frame.columns):
+            raise ValueError("cần có hai cột term và score")
+        loaded = {
+            str(term).strip().lower(): float(score)
+            for term, score in zip(lexicon_frame["term"], lexicon_frame["score"])
+            if pd.notna(term) and pd.notna(score) and str(term).strip()
+        }
+    except (OSError, ValueError, TypeError) as exc:
+        logger.warning(
+            "Không đọc được lexicon_file=%s (%s); dùng từ điển tích hợp.",
+            lexicon_path,
+            exc,
+        )
+        return airbnb_lexicon
+
+    return loaded or airbnb_lexicon
+
+
 @lru_cache(maxsize=8)
 def _get_analyzer(lexicon_items: tuple[tuple[str, float], ...]) -> SentimentIntensityAnalyzer:
     try:
@@ -112,11 +149,12 @@ def run(config: dict[str, Any]) -> Any:
 
     reviews = pd.read_csv(input_path, encoding="utf-8-sig", dtype={"review_id": "string"})
 
+    lexicon = _load_lexicon(config)
     reviews["predicted_label"] = (
         reviews["comments"]
         .fillna("")
         .astype(str)
-        .apply(lambda t: classify_review(t, lexicon=airbnb_lexicon))
+        .apply(lambda t: classify_review(t, lexicon=lexicon))
     )
 
     if "review_id" in reviews.columns:
