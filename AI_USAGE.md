@@ -26,6 +26,7 @@
 | 10 | Claude (Anthropic) | Claude Sonnet 5.5 Medium | `download.py`: `_KEY_COLUMNS`, sửa `working_url`, `build_urls`, `download_file`, thêm `_has`, `verify_file`, viết `run` | Kiến Anh | 2026-10-04 |
 | 11 | Claude (Anthropic) | Claude Sonnet 5.5 Medium | `kpi.py`: phát hiện và sửa lỗi `parse_price` (giá Euro) và `kpi_occupancy_rate` (dòng trùng, cột bool) | Kiến Anh | 2026-10-30 → 2026-11-07 |
 | 12 | Claude (Anthropic) | Claude Sonnet 5.5 Medium / Claude Opus 5.5 | `kpi.py`: viết `kpi_listing_growth`, `kpi_review_activity`, `kpi_avg_price`, `kpi_room_type_proportion`, `kpi_minimum_nights_avg`, `run` | Kiến Anh | 2026-11-01 → 2026-11-07 |
+| 13 | Codex | GPT-6 | `src/llm.py`: hoàn thiện hàm bằng cách tận dụng các hàm đã có sẵn trong file và giải thích rõ chức năng, cách hoạt động của từng hàm | Bảo Anh | 2026-11-06 |
 
 <!-- TODO (cả nhóm): Điền đầy đủ bảng trên trong suốt quá trình làm dự án.
      Mỗi lần dùng AI cho việc gì đó quan trọng (viết code, giải thích, gỡ lỗi,
@@ -127,6 +128,19 @@
 
 - **Dùng cho:** `src/kpi.py`
 - **Kết quả & điều chỉnh:** AI chỉ ra lỗi của `parse_price` và `kpi_occupancy_rate`, rồi viết hàm `run`. Bản đầu quá phức tạp (xem mục 3, Lỗi 6).
+
+
+### Prompt 8 — Hoàn thiện và giải thích các hàm trong llm.py
+
+- **Người dùng:** Bảo Anh
+- **Prompt gốc:**
+
+  ```
+  Hoàn thiện và giải thích rõ từng hàm trong llm.py.
+  ```
+
+- **Dùng cho:** `src/llm.py`
+- **Kết quả & điều chỉnh:** AI hoàn thiện các hàm có sẵn đồng thời giải thích rõ chức năng và cách hoạt động của từng hàm. 
 
 
 ---
