@@ -23,7 +23,7 @@ Nếu chưa có quyền đọc template hoặc tạo repo trong org, liên hệ 
 - **Mã lớp:** 2627I_UET.DSE2049_7
 - **Tên/mã nhóm:** dse2049_7-nhom13
 - **Thành phố được phân công:** Lisbon
-- **Bên đặt hàng phân tích:** TODO
+- **Bên đặt hàng phân tích:** Hiệp hội du lịch Bồ Đào Nha
 - **Bốn mốc dữ liệu:** `2025-09-21`, `2025-12-25`, `2026-03-26`, `2026-06-23` 
 
 | Họ tên | MSSV | GitHub username | Công việc phụ trách |
