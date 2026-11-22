@@ -81,6 +81,72 @@ class QADecisionTests(unittest.TestCase):
                 qa.load_kpi_decisions(path, "lisbon", "2026-06-23", "listings.csv.gz")
 
 
+class AdditionalQARuleTests(unittest.TestCase):
+    def test_listing_domain_rules_flag_invalid_values_and_allow_nullable_dimensions(self):
+        frame = pd.DataFrame({
+            "neighbourhood_cleansed": ["Centro", "  ", None],
+            "room_type": ["Entire home/apt", "Tent", None],
+            "minimum_nights": [1, 3, "x"], "maximum_nights": [5, 2, 1],
+            "accommodates": [2, 0, 1], "bedrooms": [None, -1, 1], "beds": [1, -1, 1],
+            "latitude": [38.7, 91, 0], "longitude": [-9.1, 0, 181],
+            "review_scores_rating": [95, 101, None], "number_of_reviews": [1, -1, 2],
+            "first_review": ["2020-01-01", "2021-01-01", None],
+            "last_review": ["2020-02-01", "2020-01-01", None],
+        })
+        failures = [
+            qa.check_neighbourhood_not_blank(frame, "2026-06-23", "listings.csv.gz"),
+            qa.check_room_type_valid(frame, "2026-06-23", "listings.csv.gz"),
+            qa.check_minimum_nights_valid(frame, "2026-06-23", "listings.csv.gz"),
+            qa.check_nights_range_consistent(frame, "2026-06-23", "listings.csv.gz"),
+            qa.check_accommodates_valid(frame, "2026-06-23", "listings.csv.gz"),
+            qa.check_bedrooms_nonnegative(frame, "2026-06-23", "listings.csv.gz"),
+            qa.check_beds_nonnegative(frame, "2026-06-23", "listings.csv.gz"),
+            qa.check_latitude_valid(frame, "2026-06-23", "listings.csv.gz"),
+            qa.check_longitude_valid(frame, "2026-06-23", "listings.csv.gz"),
+            qa.check_review_scores_rating_valid(frame, "2026-06-23", "listings.csv.gz"),
+            qa.check_number_of_reviews_valid(frame, "2026-06-23", "listings.csv.gz"),
+            qa.check_review_dates_consistent(frame, "2026-06-23", "listings.csv.gz"),
+        ]
+        self.assertTrue(all(not result.passed for result in failures))
+        self.assertEqual(qa.check_bedrooms_nonnegative(frame, "2026-06-23", "listings.csv.gz").n_violations, 1)
+
+    def test_calendar_review_and_reference_rules(self):
+        frame = pd.DataFrame({
+            "listing_id": ["1", "9", "2"], "date": ["2026-06-23", "bad", "2026-06-24"],
+            "available": ["t", "maybe", "f"], "minimum_nights": [1, 5, 4],
+            "maximum_nights": [2, 3, 2],
+        })
+        self.assertEqual(qa.check_calendar_date_valid(frame, "2026-06-23", "calendar.csv.gz").n_violations, 1)
+        self.assertEqual(qa.check_calendar_available_valid(frame, "2026-06-23", "calendar.csv.gz").n_violations, 1)
+        self.assertEqual(qa.check_calendar_nights_consistent(frame, "2026-06-23", "calendar.csv.gz").n_violations, 2)
+        self.assertEqual(qa.check_listing_reference_exists(frame["listing_id"], {"1", "2"}, "2026-06-23", "calendar.csv.gz").n_violations, 1)
+
+        reviews = pd.DataFrame({
+            "listing_id": ["1", "", "9"], "id": ["1", "2", "3"],
+            "reviewer_id": ["10", "", "12"], "date": ["2026-06-23", "bad", "2026-06-24"],
+            "comments": ["Good", "", "Fine"],
+        })
+        self.assertEqual(qa.check_review_listing_id_not_blank(reviews, "2026-06-23", "reviews.csv.gz").n_violations, 1)
+        self.assertEqual(qa.check_review_date_valid(reviews, "2026-06-23", "reviews.csv.gz").n_violations, 1)
+        self.assertEqual(qa.check_review_date_not_future(reviews, "2026-06-23", "reviews.csv.gz").n_violations, 1)
+        self.assertEqual(qa.check_reviewer_id_not_blank(reviews, "2026-06-23", "reviews.csv.gz").n_violations, 1)
+        self.assertEqual(qa.check_review_comments_completeness(reviews, "2026-06-23", "reviews.csv.gz", 0.2).n_violations, 1)
+
+    def test_calendar_coverage_reads_chunks_and_skips_unavailable_optional_column(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "calendar.csv.gz"
+            pd.DataFrame({
+                "listing_id": ["1", "1", "2"],
+                "date": ["2026-06-23", "2026-06-24", "2026-06-23"],
+                "available": ["t", "f", "t"],
+            }).to_csv(path, index=False)
+            result = qa.check_calendar_date_coverage(path, "2026-06-23", "calendar.csv.gz", minimum_days=2, chunk_size=2)
+            self.assertFalse(result.passed)
+            price = qa._check_calendar_rules(path, "2026-06-23", "calendar.csv.gz", {"calendar_price_valid", "calendar_date_coverage"}, {"1", "2"}, 2, chunk_size=2)
+            self.assertTrue(next(item for item in price if item.rule == "calendar_price_valid").passed)
+            self.assertFalse(next(item for item in price if item.rule == "calendar_date_coverage").passed)
+
+
 class QAKPIIntegrationTests(unittest.TestCase):
     def test_excluded_snapshot_does_not_become_a_false_listing_decline(self):
         growth = kpi.kpi_listing_growth({
@@ -119,7 +185,7 @@ class QAKPIIntegrationTests(unittest.TestCase):
                           "processed_dir": str(root / "processed")},
                 "city": {"main": {"name": "lisbon", "snapshots": [snapshot]}},
                 "download": {"tables": ["listings.csv.gz", "calendar.csv.gz", "reviews.csv.gz"]},
-                "qa": {"price_factor": 0.5},
+                "qa": {"price_factor": 0.5, "calendar_min_days": 90},
             }
             qa.run(config)
             report_path = root / "reports" / "qa_report.csv"

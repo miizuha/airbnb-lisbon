@@ -162,6 +162,19 @@ def plot_monthly_reviews(config: dict[str, Any]) -> None:
     ax.set_title(f"{city['name'].title()}: Number of reviews")
     ax.set_xlabel("Month")
     ax.set_ylabel("Number of reviews")
+    pandemic_month = pd.Timestamp("2020-04-01")
+    pandemic = data.loc[data["group"].eq(pandemic_month)]
+    if not pandemic.empty:
+        value = float(pandemic["value"].iloc[0])
+        ax.axvline(pandemic_month, color="#D55E00", linestyle="--", linewidth=1.2, alpha=0.8)
+        ax.annotate(
+            f"04/2020: {value:,.0f}",
+            xy=(pandemic_month, value),
+            xytext=(10, 18),
+            textcoords="offset points",
+            color="#8C3D00",
+            arrowprops={"arrowstyle": "->", "color": "#8C3D00"},
+        )
     fig.autofmt_xdate()
     save_figure(fig, Path(config["paths"]["figures_dir"]) / "temporal_review_activity.png")
 
@@ -427,16 +440,15 @@ def plot_llm_results(config: dict[str, Any]) -> None:
     )
     fig, ax = plt.subplots(figsize=(7, 5))
     counts.plot.bar(ax=ax, color=["#55a868", "#e5ae38", "#c44e52"], rot=0)
-    ax.set_title(f"LLM sentiment ({len(df)} reviews)")
+    ax.set_title(f"LLM sentiment ({len(df):,} reviews)")
     ax.set_xlabel("Sentiment")
     ax.set_ylabel("Number of reviews")
     save_figure(fig, output_dir / "llm_sentiment.png")
 
     # explode tách danh sách khía cạnh thành các dòng để đếm.
-    aspects = pd.DataFrame({
-        "Positive": df["aspects_positive"].explode().value_counts(),
-        "Negative": df["aspects_negative"].explode().value_counts(),
-    }).fillna(0)
+    positive = df["aspects_positive"].map(_parse_aspects).explode().dropna().value_counts()
+    negative = df["aspects_negative"].map(_parse_aspects).explode().dropna().value_counts()
+    aspects = pd.DataFrame({"Positive": positive, "Negative": negative}).fillna(0)
     if aspects.empty:
         return
     aspects = aspects.loc[aspects.sum(axis=1).sort_values().index]
@@ -472,7 +484,7 @@ def _parse_aspects(value: Any) -> list[str]:
 
 
 def plot_review_analysis(config: dict[str, Any]) -> None:
-    """Tóm tắt baseline trên toàn mẫu và LLM trên cache đã hoàn thành."""
+    """Tạo dashboard tương thích cho các lời gọi cũ của nhóm hình review."""
     baseline_path = Path(config["paths"]["reports_dir"]) / "baseline_results.parquet"
     llm_path = Path(config["llm"]["cache_file"])
     if not baseline_path.is_file():
@@ -489,13 +501,12 @@ def plot_review_analysis(config: dict[str, Any]) -> None:
         llm_counts = pd.Series(0, index=LABELS, dtype="int64")
 
     fig, axes = plt.subplots(2, 2, figsize=(12, 8), layout="constrained")
-    baseline_order = list(LABELS)
     axes[0, 0].bar(
-        baseline_order,
-        [baseline_counts.get(label, 0) for label in baseline_order],
+        list(LABELS),
+        [baseline_counts.get(label, 0) for label in LABELS],
         color=["#55a868", "#e5ae38", "#c44e52"],
     )
-    axes[0, 0].set_title("Baseline labels (2,500 reviews)", loc="left")
+    axes[0, 0].set_title(f"Baseline labels ({len(baseline):,} reviews)", loc="left")
     axes[0, 0].set_ylabel("Reviews")
     axes[0, 0].set_xlabel("Predicted label")
 
@@ -503,13 +514,13 @@ def plot_review_analysis(config: dict[str, Any]) -> None:
         list(LABELS), llm_counts.tolist(),
         color=["#55a868", "#e5ae38", "#c44e52"],
     )
-    axes[0, 1].set_title(f"LLM sentiment ({len(llm)} completed)", loc="left")
+    axes[0, 1].set_title(f"LLM sentiment ({len(llm):,} completed)", loc="left")
     axes[0, 1].set_ylabel("Reviews")
     axes[0, 1].set_xlabel("Sentiment")
 
     if not llm.empty:
-        positive = llm["aspects_positive"].map(_parse_aspects).explode().value_counts()
-        negative = llm["aspects_negative"].map(_parse_aspects).explode().value_counts()
+        positive = llm["aspects_positive"].map(_parse_aspects).explode().dropna().value_counts()
+        negative = llm["aspects_negative"].map(_parse_aspects).explode().dropna().value_counts()
         aspects = pd.DataFrame({"Positive": positive, "Negative": negative}).fillna(0)
         aspects = aspects.sort_values(["Positive", "Negative"]).tail(8)
         aspects = aspects.rename(index={
@@ -527,23 +538,26 @@ def plot_review_analysis(config: dict[str, Any]) -> None:
             title="LLM aspects in completed cache",
         )
         axes[1, 0].set_xlabel("Reviews mentioning aspect")
-        axes[1, 0].set_ylabel("Aspect code")
+        axes[1, 0].set_ylabel("Aspect")
     else:
         axes[1, 0].text(0.5, 0.5, "No completed LLM aspects", ha="center", va="center")
         axes[1, 0].set_axis_off()
 
-    axes[1, 1].axis("off")
-    coverage = len(llm) / len(baseline) if len(baseline) else 0
     evaluation = Path(config["paths"]["reports_dir"]) / "evaluation_report.csv"
+    scores = pd.read_csv(evaluation).set_index("method") if evaluation.is_file() else pd.DataFrame()
     lines = [
         "Review pipeline status",
-        "Baseline coverage: 100.0% (forced three-label output)",
-        f"LLM cache coverage: {coverage:.1%}",
-        "Baseline hand-label accuracy: 87.0%",
-        "Macro F1: 41.6%",
-        "Interpretation: baseline is available at scale,",
-        "while the LLM sample is exploratory only.",
+        f"Baseline coverage: {len(baseline) / len(baseline):.1%}" if len(baseline) else "Baseline coverage: n/a",
+        f"LLM cache coverage: {len(llm) / len(baseline):.1%}" if len(baseline) else "LLM cache coverage: n/a",
     ]
+    if not scores.empty and {"llm", "baseline"}.issubset(scores.index):
+        lines.extend([
+            f"LLM hand-label accuracy: {scores.loc['llm', 'accuracy']:.1%}",
+            f"Baseline hand-label accuracy: {scores.loc['baseline', 'accuracy']:.1%}",
+            f"LLM macro F1: {scores.loc['llm', 'f1']:.1%}",
+            f"Baseline macro F1: {scores.loc['baseline', 'f1']:.1%}",
+        ])
+    axes[1, 1].axis("off")
     axes[1, 1].text(0.02, 0.95, "\n".join(lines), va="top", fontsize=11)
     fig.suptitle("Lisbon review analysis: baseline versus LLM", fontsize=14)
     save_figure(fig, Path(config["paths"]["figures_dir"]) / "review_analysis_baseline_llm.png")
@@ -560,6 +574,8 @@ def run(config: dict[str, Any]) -> None:
         "price_trend": plot_price_trend,
         "host_concentration": plot_host_concentration,
         "short_stay": plot_short_stay,
+        "price_by_room_type": plot_price_by_room_type,
+        "llm_results": plot_llm_results,
         "review_analysis": plot_review_analysis,
     }
     for group in config["viz"]["groups"]:

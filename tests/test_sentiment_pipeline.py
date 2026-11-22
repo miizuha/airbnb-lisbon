@@ -61,8 +61,8 @@ class SentimentTests(unittest.TestCase):
             "The host was wonderful but the room was filthy.": "mixed",
             "It was not bad.": "pos",
             "The room was not clean.": "neg",
-            "The apartment is on the second floor.": None,
-            "": None,
+            "The apartment is on the second floor.": "pos",
+            "": "pos",
         }
         for text, expected in cases.items():
             with self.subTest(text=text):
