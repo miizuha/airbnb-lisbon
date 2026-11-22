@@ -90,10 +90,11 @@ Pipeline chạy lần lượt bảy bước: tải dữ liệu, QA, KPI, phân t
 python run_pipeline.py --config configs/lisbon.yaml --skip-llm
 ```
 
-Kiểm thử đơn vị cho QA và phần phân tích cảm xúc:
+Kiểm tra nhanh sau khi thay đổi mã nguồn:
 
 ```bash
-python -m unittest discover -s tests
+python -m py_compile run_pipeline.py src/*.py scripts/*.py
+python run_pipeline.py --config configs/lisbon.yaml --skip-llm
 ```
 
 **Các tệp kết quả để đối chiếu:**
@@ -106,9 +107,8 @@ python -m unittest discover -s tests
 | Kết quả LLM | `data/processed/llm_results.parquet`, `data/processed/llm_cost_report.json` |
 | Baseline và đánh giá | `reports/baseline_results.parquet`, `reports/evaluation_report.csv` |
 | Hình | `figures/`: `qa_before_after.png`, `temporal_price_distribution.png`, `spatial_median_price.png`, `temporal_review_activity.png`, `review_seasonality.png`, `temporal_room_type_proportion.png`, `price_by_room_type.png`, `room_type_revenue.png`, `host_concentration.png`, `short_stay_policies.png`, `short_stay_calendar.png`, `llm_sentiment.png`, `llm_aspects.png`, `review_analysis_baseline_llm.png` |
-| Báo cáo | `reports/report.pdf` |
 
-`data/raw/`, `data/processed/`, `figures/` và các tệp pipeline sinh ra trong `reports/` không được commit; chạy lại pipeline để sinh lại các tệp này. Riêng `reports/report.pdf` là báo cáo nộp nên được commit.
+`data/raw/`, `data/processed/`, `figures/` và các tệp pipeline sinh ra trong `reports/` không được commit. Các thư mục này chỉ giữ `.gitkeep` trong repository và được pipeline tạo lại khi chạy.
 
 ## Lưu ý khi làm bài
 

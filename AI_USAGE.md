@@ -1,306 +1,123 @@
-# Báo cáo sử dụng AI (AI Usage Report)
-
-> **BẮT BUỘC** theo quy định của môn học **Lập trình xử lý dữ liệu** (UET, 2627-1).
->
-> Nhóm phải ghi lại **minh bạch** mọi việc sử dụng công cụ AI trong dự án:
-> công cụ nào, dùng để làm gì, prompt quan trọng, lỗi mà AI gây ra
-> và cách nhóm kiểm chứng kết quả. File này được nộp cùng dự án và sẽ
-> được xem xét khi chấm điểm.
-
----
-
-## 1. Các công cụ AI đã sử dụng
-
-
-| # | Công cụ | Phiên bản / Model | Mục đích sử dụng                                                                                                                        | Ai dùng (slot thành viên) | Ngày      |
-| --- | ----------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ------------ |
-| 1 |           | —                  | `src/qa.py`: hoàn thiện hàm `run()` bằng cách tổ chức lại và gọi đúng các hàm QA dựng sẵn ở trên                           | Nhóm C07                    | 2026-11-09 |
-| 2 |           | —                  | Tạo file sample LLM theo phân công (1.000) và file bổ sung phân tầng 1.500 (500/cohort mới) cho phân tích trên toàn bộ raw      | Nhóm C07                    | 2026-11-09 |
-| 3 |           | —                  | `src/kpi.py`: đánh dấu `booked = True` khi `available` là `'f'` **hoặc** `False`                                                        | Nhóm C07                    | 2026-11-09 |
-| 4 |           | —                  | `configs/lisbon.yaml`: chỉnh đường dẫn, thông số sao cho đúng thư mục/snapshot của nhóm                                         | Nhóm C07                    | 2026-11-09 |
-| 5 |           | —                  | `src/baseline.py`: rà soát, chỉnh lại threshold cho hợp lý và đổi so sánh "=" thành sai số tuyệt đối khi gán nhãn `neutral` | Nhóm C07                    | 2026-11-09 |
-| 6 | Codex | GPT-6 | Khôi phục 63 review ID theo nội dung; thống nhất pos/mixed/neg; chạy lại baseline/evaluate, bổ sung kiểm tra và giải thích phạm vi đánh giá LLM | Ngọc Bách | 2026-11-15 |
-| 7 | Codex | GPT-6 | Theo yêu cầu tăng max_reviews lên 2.500; kiểm tra đủ 100 ID gán tay trong tập đầu vào LLM và cập nhật giải thích phạm vi | Ngọc Bách | 2026-11-15 |
-| 8 | Claude (Anthropic) | Claude Sonnet 5.5 Medium | `lisbon.yaml`: đổi cấu hình template Bangkok sang Lisbon/Porto, sửa snapshot về định dạng YYYY-MM-DD | Kiến Anh | 2026-10-04 |
-| 9 | Claude (Anthropic) | Claude Sonnet 5.5 Medium | `config_loader.py`: import `re`/`datetime`, các trường bắt buộc của `paths`, hàm `_get`, `_check_tables`, `_check_city`, sửa `_validate` (project, city, paths, control city, download/llm/evaluate) | Kiến Anh | 2026-10-04 |
-| 10 | Claude (Anthropic) | Claude Sonnet 5.5 Medium | `download.py`: `_KEY_COLUMNS`, sửa `working_url`, `build_urls`, `download_file`, thêm `_has`, `verify_file`, viết `run` | Kiến Anh | 2026-10-04 |
-| 11 | Claude (Anthropic) | Claude Sonnet 5.5 Medium | `kpi.py`: phát hiện và sửa lỗi `parse_price` (giá Euro) và `kpi_occupancy_rate` (dòng trùng, cột bool) | Kiến Anh | 2026-10-30 → 2026-11-07 |
-| 12 | Claude (Anthropic) | Claude Sonnet 5.5 Medium / Claude Opus 5.5 | `kpi.py`: viết `kpi_listing_growth`, `kpi_review_activity`, `kpi_avg_price`, `kpi_room_type_proportion`, `kpi_minimum_nights_avg`, `run` | Kiến Anh | 2026-11-01 → 2026-11-07 |
-| 13 | Codex | GPT-6 | `src/llm.py`: hoàn thiện hàm bằng cách tận dụng các hàm đã có sẵn trong file và giải thích rõ chức năng, cách hoạt động của từng hàm | Bảo Anh | 2026-11-06 |
+# Báo cáo sử dụng AI
 
-<!-- TODO (cả nhóm): Điền đầy đủ bảng trên trong suốt quá trình làm dự án.
-     Mỗi lần dùng AI cho việc gì đó quan trọng (viết code, giải thích, gỡ lỗi,
-     dịch, tóm tắt tài liệu) thì thêm 1 dòng mới. Ghi trung thực. -->
+## 1. Mục đích và phạm vi
 
----
+File này ghi lại những lần nhóm sử dụng công cụ AI có ảnh hưởng đến mã nguồn, dữ liệu mẫu, phương pháp phân tích hoặc cách diễn giải kết quả. Các tương tác nhỏ dùng để hỏi cú pháp hoặc sửa lỗi trình bày không được liệt kê riêng.
 
-## 2. Các prompt quan trọng đã dùng
+Nhóm giữ quyền quyết định cuối cùng đối với mã nguồn, cỡ mẫu, nhãn tay, các quy tắc QA và kết luận phân tích. Nội dung do AI đề xuất đều được kiểm tra bằng dữ liệu, mã nguồn, phép tính độc lập hoặc chạy lại pipeline.
 
-<!-- Ghi lại 5–10 prompt quan trọng nhất (có tác động lớn đến kết quả dự án).
-     Với mỗi prompt: (a) prompt gốc, (b) dùng cho việc gì, (c) kết quả AI trả về
-     có dùng được không, nhóm đã phải sửa gì. -->
+## 2. Danh sách công cụ và phần việc
 
-### Prompt 1 — Hoàn thiện hàm run() trong QA
+| STT | Công cụ và model | Người sử dụng | Thời gian | Phạm vi sử dụng |
+|---:|---|---|---|---|
+| 1 | Công cụ AI của nhóm, model không ghi trong log | Nhóm C07 | 2026-11-09 | Hoàn thiện `src/qa.py`, chuẩn bị mẫu review, sửa cách tính `booked`, cấu hình Lisbon và rà soát baseline |
+| 2 | Claude Sonnet 5.5 Medium | Kiến Anh | 2026-10-04 | Chuyển cấu hình template sang Lisbon và hoàn thiện kiểm tra trong `src/config_loader.py` |
+| 3 | Claude Sonnet 5.5 Medium | Kiến Anh | 2026-10-04 | Hoàn thiện phần tải dữ liệu trong `src/download.py` |
+| 4 | Claude Sonnet 5.5 Medium | Kiến Anh | 2026-10-30 đến 2026-11-07 | Phát hiện và sửa lỗi trong `src/kpi.py`, gồm đọc giá Euro, occupancy, listing growth, review activity, room type và `run()` |
+| 5 | Claude Sonnet 5.5 Medium và Claude Opus 5.5 | Kiến Anh | 2026-11-01 đến 2026-11-07 | Hỗ trợ thiết kế và rà soát các KPI trong `src/kpi.py` |
+| 6 | Codex, GPT-6 | Ngọc Bách | 2026-11-15 | Khôi phục review ID, thống nhất nhãn `pos`, `mixed`, `neg`, chạy lại baseline/evaluate và kiểm tra phạm vi đánh giá |
+| 7 | Codex, GPT-6 | Ngọc Bách | 2026-11-15 | Tăng mẫu LLM lên 2.500 review, kiểm tra ID gán nhãn tay và cập nhật cách đánh giá |
+| 8 | Codex, GPT-6 | Bảo Anh | 2026-11-06 | Hoàn thiện `src/llm.py`, schema Pydantic, cache và cách giải thích các hàm |
+| 9 | Công cụ AI hỗ trợ lập trình | Sỹ Đức | Trong quá trình phát triển | Rà soát cấu trúc và cách trình bày biểu đồ trong `src/viz.py` |
+| 10 | Codex, GPT-6 | Nhóm C07 | 2026-11-19 đến 2026-11-22 | Bổ sung KPI và hình trực quan, kiểm tra bộ 2.500 review, cập nhật cấu hình sinh hình và sửa nội dung báo cáo |
 
-- **Người dùng:**
-- **Prompt gốc (tóm tắt):**
+## 3. Các phần việc có AI hỗ trợ
 
-  ```
-  Trong src/qa.py đã có các hàm kiểm tra QA theo từng bảng (listings / calendar / reviews).
-  Hãy viết hàm run(config) để chạy lần lượt các bước QA trên TOÀN BỘ dữ liệu và xuất
-  ra reports/qa_report.csv.
-  ```
-- **Dùng cho:** `src/qa.py`
-- **Kết quả & điều chỉnh:** AI đề xuất hàm `run()` tổ chức gọi lại các hàm QA dựng sẵn ở trên thay vì viết lại từ đầu. Nhóm kiểm tra thứ tự gọi và đường dẫn input/output, sửa lại thông số cấu hình trước khi dùng.
+| Thành phần | Nội dung AI hỗ trợ | Cách nhóm kiểm soát |
+|---|---|---|
+| `src/config_loader.py` | Kiểm tra cấu hình bắt buộc, bảng dữ liệu, thành phố và đường dẫn | Chạy với cấu hình đúng, sau đó cố ý tạo cấu hình sai để kiểm tra thông báo lỗi |
+| `src/download.py` | Xây dựng URL, tải file, kiểm tra file và tổ chức bước tải dữ liệu | Đối chiếu URL và tên file với nguồn Inside Airbnb |
+| `src/qa.py` | Thiết kế kết quả QA và các luật kiểm tra listings, calendar, reviews | Kiểm tra trên dữ liệu mẫu, giữ nguyên file gốc và kiểm tra quyết định QA |
+| `src/kpi.py` | Sửa cách đọc giá, occupancy, listing growth, review activity, room type và KPI theo host | Đối chiếu công thức, cỡ mẫu, dữ liệu sau QA và kết quả qua bốn snapshot |
+| `src/llm.py` | Schema JSON, gọi Gemini, retry, cache và tính chi phí | Kiểm tra model, prompt version, ID, số dòng cache và trạng thái lỗi |
+| `src/baseline.py` | VADER, từ điển bổ sung và quy tắc gán ba nhãn cảm xúc | Đọc thủ công các review đại diện và so sánh với nhãn tay |
+| `src/evaluate.py` | Accuracy, precision, recall, F1 và xử lý kết quả thiếu | Đánh giá hai phương pháp trên cùng 300 review có nhãn tay |
+| `src/viz.py` | Sinh biểu đồ thời gian, không gian, room type, review và LLM | Kiểm tra dữ liệu đầu vào, đơn vị, tiêu đề, chú thích và hình sinh ra |
+| `run_pipeline.py` | Nối bảy bước của pipeline | Chạy lại pipeline ở chế độ dùng cache và kiểm tra sản phẩm đầu ra |
 
-### Prompt 2 — Mẫu LLM theo phân công + mẫu bổ sung
+## 4. Các prompt quan trọng
 
-- **Người dùng:** 
-- **Prompt gốc (tóm tắt):**
+### 4.1 QA
 
-  ```
-  Rút mẫu LLM 1.000 review theo phân công. Xem xét có nên chọn cỡ mẫu khác hay không,
-  đánh giá trên CẢ tập dữ liệu raw (4 snapshot). Nếu cần, tạo mẫu bổ sung phân tầng
-  theo cohort mới (500/cohort, tổng 1.500) và gộp thành 1 file 2.500 dòng.
-  ```
-- **Dùng cho:** `data/assignments/`, `select_llm_supplement.py`, `merge_llm_2500.py`
-- **Kết quả & điều chỉnh:** AI sinh script rút mẫu streaming (không nạp cả file 240 MB) và gộp mẫu. Nhóm sửa một số lỗi do AI gây ra (xem Mục 3): ID bị đọc thành số int64 gây so khớp sai → ép về chuỗi; `to_numpy(dtype=str)` gây OOM → dùng object dtype; hash `uint64` bị ép sang `int64` gây `OverflowError`.
+**Yêu cầu tóm tắt:** Viết `run(config)` trong `src/qa.py` để chạy các luật QA trên toàn bộ dữ liệu và xuất `reports/qa_report.csv`.
 
-### Prompt 3 — Đánh dấu booked trong KPI
+**Kết quả sử dụng:** AI đề xuất gọi lại các hàm QA đã có và tổ chức đầu vào, đầu ra theo từng bảng. Nhóm kiểm tra thứ tự gọi, đường dẫn và chính sách giữ dữ liệu gốc trước khi dùng.
 
-- **Người dùng:
-- **Prompt gốc (tóm tắt):**
+### 4.2 Chọn mẫu review cho LLM
 
-  ```
-  Khi tính occupancy_rate trong src/kpi.py, hãy đánh dấu booked = True nếu available là
-  'f' HOẶC là False. Bản gốc chỉ so với 'f' nên chưa xử lý giá trị False.
-  ```
-- **Dùng cho:** `src/kpi.py`
-- **Kết quả & điều chỉnh:** AI sửa thành `df["booked"] = df["available"].isin(["f", False])` (dòng 106). Nhóm tự bổ sung comment giải thích và kiểm tra lại trên vài dòng calendar.
+**Yêu cầu tóm tắt:** Rút mẫu 1.000 review theo phân công, đánh giá khả năng mở rộng lên bốn snapshot, rồi bổ sung mẫu phân tầng để có 2.500 review.
 
-### Prompt 4 — Chỉnh đường dẫn và thông số config
+**Kết quả sử dụng:** AI hỗ trợ viết cách đọc dữ liệu theo dòng và gộp mẫu. Nhóm sửa lỗi kiểu dữ liệu ID, lỗi dùng `to_numpy(dtype=str)` gây tốn bộ nhớ và lỗi ép hash `uint64` sang `int64`.
 
-- **Người dùng:** 
-- **Prompt gốc (tóm tắt):**
+### 4.3 Occupancy và baseline
 
-  ```
-  Chỉnh lại đường dẫn dữ liệu, danh sách snapshot và các thông số trong
-  configs/lisbon.yaml (seed, max_reviews, kpi...) cho đúng mã nhóm và thành phố.
-  ```
-- **Dùng cho:** `configs/lisbon.yaml`
-- **Kết quả & điều chỉnh:** AI gợi ý danh sách 4 snapshot dạng `YYYY-MM-DD` và bổ sung tham số. Nhóm đối chiếu với tên thư mục thực tế trong `data/raw/` trước khi chốt.
+**Yêu cầu tóm tắt:** Xử lý `available` có thể là `'f'` hoặc `False`, đồng thời rà soát threshold của baseline và cách xác định nhãn trung tính.
 
-### Prompt 5 — Rà soát baseline và chỉnh threshold
+**Kết quả sử dụng:** Nhóm dùng phép kiểm tra `isin(["f", False])` và dùng sai số tuyệt đối quanh ngưỡng compound. Các review đại diện được đọc lại trước khi chốt kết quả.
 
-- **Người dùng:** 
-- **Prompt gốc (tóm tắt):**
+### 4.4 Cấu hình và KPI
 
-  ```
-  Rà soát src/baseline.py cách phân loại pos/neg/neutral cho chính xác hơn: chỉnh lại
-  threshold; đổi so sánh "compound == 0" thành dùng sai số tuyệt đối |compound| < threshold
-  khi gán nhãn neutral.
-  ```
-- **Dùng cho:** `src/baseline.py`
-- **Kết quả & điều chỉnh:** AI sửa logic gán `neutral` thành `abs(compound) < threshold` (dòng 89) và chỉnh threshold mặc định. Nhóm chạy baseline và đối chiếu thủ công một vài review để kiểm chứng trước khi dùng kết quả.
+**Yêu cầu tóm tắt:** Chuyển cấu hình sang Lisbon, hoàn thiện các phần còn thiếu trong `config_loader.py`, `download.py` và `kpi.py`.
 
-### Prompt 6— "Sửa config_loader"
+**Kết quả sử dụng:** AI hỗ trợ chỉ ra các hàm cần sửa và đưa ra bản triển khai ban đầu. Nhóm loại bỏ phần code dư, sửa nguồn dữ liệu đầu vào của KPI và đối chiếu với kiến trúc trong `OVERVIEW.md`.
 
-- **Người dùng:** Kiến Anh
-- **Prompt gốc:**
+### 4.5 QA chi tiết
 
-  ```
-  hướng dẫn chi tiết cách sửa trong file config_loader
-  kiểm tra lại file config_loader này xem phải sửa những chỗ nào
-  ```
+**Yêu cầu tóm tắt:** Phân tích `qa.py`, đề xuất các luật kiểm tra số dòng, ID, cột, giá trị bất thường và dữ liệu tham chiếu.
 
-- **Dùng cho:** `src/config_loader.py`
-- **Kết quả & điều chỉnh:** AI đưa bản đã sửa, có `_get`, `_check_tables`, `_check_city` và `_validate` kiểm tra đủ các section. Tôi chạy thử với `lisbon.yaml` đúng, rồi sửa tạm yaml cho sai từng chỗ để xem thông báo lỗi.
+**Kết quả sử dụng:** AI hỗ trợ thiết kế cấu trúc `QAResult` và các hàm kiểm tra. Nhóm sửa logic theo dữ liệu Lisbon và giữ nguyên nguyên tắc QA chỉ đánh dấu quyết định, không ghi đè file raw.
 
+### 4.6 Trực quan hóa
 
-### Prompt 7— "Hoàn thành kpi.py"
+**Yêu cầu tóm tắt:** Rà soát `src/viz.py`, sửa cấu trúc dữ liệu không phù hợp và làm biểu đồ dễ đọc hơn.
 
-- **Người dùng:** Kiến Anh
-- **Prompt gốc:**
+**Kết quả sử dụng:** AI hỗ trợ chỉnh kích thước, màu, tiêu đề, nhãn trục và cách lọc dữ liệu. Nhóm kiểm tra lại đơn vị và ý nghĩa của từng hình trước khi đưa vào báo cáo.
 
-  ```
-  nêu những hàm cần phải sửa và khu vực cần phải sửa. giải thích một cách chi tiết cho từng phần.
-  ```
+### 4.7 Cỡ mẫu và đánh giá LLM
 
-- **Dùng cho:** `src/kpi.py`
-- **Kết quả & điều chỉnh:** AI chỉ ra lỗi của `parse_price` và `kpi_occupancy_rate`, rồi viết hàm `run`. Bản đầu quá phức tạp (xem mục 3, Lỗi 6).
+**Yêu cầu tóm tắt:** Tăng `max_reviews` lên 2.500, bảo đảm các nhãn tay nằm trong mẫu mới và so sánh LLM với baseline trên cùng một tập kiểm tra.
 
-### Prompt 9— "Hoàn thành các hàm trong qa.py"
+**Kết quả sử dụng:** Nhóm dùng toàn bộ bộ 2.500 review hiện hành, tạo 300 nhãn tay mới trong chính bộ này, chia đều 75 review cho mỗi snapshot. Cache cũ 100 review không được dùng làm tập đánh giá chính.
 
-- **Người dùng:** Sỹ Đức
-- **Prompt gốc:**
+### 4.8 Sửa các hình và báo cáo
 
-  ```
-  Phân tích file qa.py, đề xuất cấu trúc các hàm cho các luật kiểm tra số lượng dòng dữ liệu, ID, cột, giá trị bất thường và hỗ trợ viết code cho các luật kiểm tra chất lượng dữ liệu.
-  ```
+**Yêu cầu tóm tắt:** Kiểm tra sự phù hợp giữa figure, số liệu và chú thích trong báo cáo, sau đó giữ báo cáo ở mức tối đa 10 trang.
 
-- **Dùng cho:** `src/qa.py`
-- **Kết quả & điều chỉnh:** AI hỗ trợ thiết kế cấu trúc QAResult và triển khai các luật kiểm tra. Nhóm rà soát, điều chỉnh logic để phù hợp với dữ liệu và đảm bảo chỉ đánh dấu lỗi, không tự động xóa dữ liệu.
- 
-### Prompt 10— "Tinh chỉnh trực quan hóa trong viz.py"
+**Kết quả sử dụng:** Nhóm tách hình sentiment và aspects, dùng đúng hình cho các mục 5.1, 5.3, 5.4, 5.5 và cập nhật diễn giải baseline so với LLM. PDF cuối có đúng 10 trang.
 
-- **Người dùng:** Sỹ Đức
-- **Prompt gốc:**
+## 5. Lỗi do AI gây ra và cách sửa
 
-  ```
-  Dựa trên code có sẵn trong viz.py, kiểm tra và sửa các cấu trúc dữ liệu chưa phù hợp, đồng thời tinh chỉnh các thông số matplotlib để biểu đồ dễ nhìn và trực quan hơn. Giữ nguyên cấu trúc tổng thể của code base.
-  ```
+| Lỗi | Phát hiện | Cách xử lý |
+|---|---|---|
+| `review_id` bị đọc thành số trong khi nguồn còn lại là chuỗi | So sánh dtype và kiểm tra số ID khớp | Ép ID về chuỗi trước khi hash hoặc ghép |
+| `to_numpy(dtype=str)` tạo mảng fixed-width quá lớn | Job bị dừng khi đọc chunk có comment dài | Giữ dữ liệu ở object dtype và hash trực tiếp trên Series |
+| Hash `uint64` bị ép sang `int64` | Traceback báo `OverflowError` | Giữ nguyên kiểu `uint64` |
+| Công thức sai số biên 95% bị viết sai | Đối chiếu với công thức khoảng tin cậy tỷ lệ | Dùng `1.96 * sqrt(0.25/n) * 100` cho trường hợp xấu nhất |
+| File mẫu 1.000 review từng bị ghi đè bởi mẫu bổ sung | Kiểm tra số dòng, cột và lịch sử Git | Khôi phục mẫu chính thức, tách file bổ sung và file gộp |
+| `kpi.run()` từng đọc file đã làm sạch thay vì raw | Đối chiếu với kiến trúc flag-not-delete của dự án | Cho KPI đọc raw và áp dụng quyết định QA khi tính |
+| Bản đầu của `kpi.run()` quá dài và khó giải thích | Đọc lại code và kiểm tra luồng xử lý | Rút gọn hàm, giữ các bước theo thứ tự pipeline |
 
-- **Dùng cho:** `src/viz.py`
-- **Kết quả & điều chỉnh:** AI hỗ trợ sửa cấu trúc và cách xử lý dữ liệu đầu vào chưa phù hợp, đồng thời tinh chỉnh kích thước biểu đồ, màu sắc, tiêu đề, nhãn trục và chú thích. Sau đó, nhóm kiểm tra lại kết quả trực quan hóa và tính đúng đắn của dữ liệu..
----
+## 6. Quy trình kiểm chứng
 
-## 3. Các lỗi thực tế mà AI gây ra (bắt buộc trung thực)
-
-<!-- Ghi lại ít nhất một số trường hợp AI trả về SAI và nhóm phát hiện ra.
-    Đây là phần quan trọng nhất để chứng minh nhóm không "tin mù quáng" vào AI.
-    Ví dụ: AI dùng cột `neighbourhood` thay vì `neighbourhood_cleansed`;
-    AI đọc id kiểu float làm tròn 18–19 chữ số; AI tự bịa hàm geopandas không tồn tại... -->
-
-### Lỗi 1 — Số định danh (ID) bị đọc thành kiểu số làm sai việc so khớp
-
-- **Người dùng / module:** Nhóm C07 / tạo mẫu bổ sung (`select_llm_supplement.py`)
-- **Việc nhờ AI:** Rút mẫu review bằng cách so khớp `review_id` giữa file phân công và file raw.
-- **AI trả về sai như thế nào:** Khi đọc file phân công, column `review_id` bị pandas suy ra thành kiểu **int64** (vì toàn số), còn cột `id` trong raw là **chuỗi** → hash bằng `pd.util.hash_array` ra giá trị khác nhau, kết quả so khớp **0/1000** dù ID thực tế trùng.
-- **Nhóm phát hiện bằng cách nào:** In kiểu dữ liệu (`dtype`) của từng cột và thử so khớp trực tiếp bằng chuỗi — khớp 1000/1000.
-- **Cách sửa:** Ép `astype(str)` trước khi hash để hai nguồn so khớp nhất quán.
-
-### Lỗi 2 — `to_numpy(dtype=str)` gây hết bộ nhớ (OOM)
-
-- **Người dùng / module:** Nhóm C07 / tạo mẫu bổ sung
-- **Việc nhờ AI:** Đọc toàn bộ comment của một snapshot để kiểm tra.
-- **AI trả về sai như thế nào:** AI dùng `to_numpy(dtype=str)` trên cột comment; vì có comment dài tới ~5.900 ký tự nên pandas tạo mảng fixed-width `<U5900` (~1,8 GB cho một chunk 100k dòng) → process bị kill (SIGTERM, hết RAM).
-- **Nhóm phát hiện bằng cách nào:** Job chạy bị chết không có output; chạy từng bước nhỏ để cô lập dòng gây lỗi.
-- **Cách sửa:** Giữ `dtype` object (không ép fixed-width), hash trực tiếp trên pandas Series thay vì tạo mảng numpy rộng.
-
-### Lỗi 3 — Hash `uint64` bị ép sang `int64` gây `OverflowError`
-
-- **Người dùng / module:** Nhóm C07 / tạo mẫu bổ sung
-- **Việc nhờ AI:** Chọn ngẫu nhiên 500 ID trong mỗi cohort.
-- **AI trả về sai như thế nào:** `pd.util.hash_array` trả số không dấu (uint64) nhưng AI ép `np.array(..., dtype=int64)` → `OverflowError: Python int too large to convert to C long` với những ID băm lớn.
-- **Nhóm phát hiện bằng cách nào:** Chạy thử và đọc traceback.
-- **Cách sửa:** Giữ kiểu `uint64` khi chuyển pool ID sang numpy.
-
-### Lỗi 4 — Công thức sai số biên viết sai
-
-- **Người dùng / module:** Nhóm C07 / phần phân tích cỡ mẫu LLM
-- **Việc nhờ AI:** Tính sai số biên 95% cho cỡ mẫu.
-- **AI trả về sai như thế nào:** AI viết `1.96*100/sqrt(n)` (ra 8,765 cho n=500) thay vì đúng `1.96*sqrt(0.25/n)*100` (≈4,383 pp) — con số sai gần gấp đôi.
-- **Nhóm phát hiện bằng cách nào:** Đối chiếu với công thức lý thuyết thống kê chuẩn của khoảng tin cậy tỷ lệ.
-- **Cách sửa:** Dùng đúng công thức `1.96*sqrt(0.25/n)*100`; kiểm tra lại toàn bộ bảng sai số.
-
-### Lỗi 5 — File mẫu chính thức bị ghi đè bởi file bổ sung
-
-- **Người dùng / module:** Nhóm C07 / `data/assignments`
-- **Việc nhờ AI:** Tạo riêng file bổ sung 1.500 review.
-- **AI trả về sai như thế nào:** Trong quá trình thao tác, `reviews_C07_G13_mau_LLM.csv` (mẫu LLM chính thức 1.000, được config tham chiếu) bị ghi đè bằng nội dung 1.500 review bổ sung — mẫu chính thức bị mất khỏi file, phá đối chiếu 1.000/100.
-- **Nhóm phát hiện bằng cách nào:** Kiểm tra số dòng + cột của file: đáng lẽ 1.000 dòng với cột `Mẫu LLM/Nhãn tay`, giờ thấy 1.500 dòng cột `cohort`; so sánh với lịch sử git (`git show`).
-- **Cách sửa:** Khôi phục 1.000 ID chính thức từ `reviews_C07_G13.csv` (cột `Mẫu LLM`), dựng lại nội dung từ raw và ghi đè file về đúng mẫu chính thức.
-
-### Lỗi 6 — `run` của kpi.py đọc sai nguồn dữ liệu
-
-- **Người dùng / module:** Kiến Anh / `kpi.py`
-- **Việc nhờ AI:** viết hàm `run`.
-- **AI trả về sai như thế nào:** bản đầu cho `run` đọc các file `clean_*` sinh ra từ `qa.py`. Theo kiến trúc của nhóm (OVERVIEW.md), KPI phải đọc toàn bộ dữ liệu gốc trong `data/raw`, vì QA chỉ gắn cờ chứ không xoá dòng.
-- **Nhóm phát hiện bằng cách nào:** đọc lại OVERVIEW.md và bản `kpi.py` mới nhất trên GitHub.
-- **Cách sửa:** viết lại `run` để đọc `data/raw/<city>/<snapshot>/*.csv.gz`.- 
-
-### Lỗi 7 — Code kpi.py quá phức tạp
-
-- **Người dùng / module:** Kiến Anh / `kpi.py`
-- **Việc nhờ AI:** viết hàm run
-- **AI trả về sai như thế nào:** chạy đúng nhưng `run` dài khoảng 116 dòng, có nhiều hàm phụ và tham số không cần thiết, nên khó đọc và khó giải thích khi vấn đáp.
-- **Nhóm phát hiện bằng cách nào:** tự đọc lại code.
-- **Cách sửa:** yêu cầu AI chỉ sửa chỗ cần thiết và hạn chế hàm mới. Bản cuối của `run` đọc tuần tự từ trên xuống.
-
----
-<!-- TODO: Tiếp tục thêm các lỗi khác khi gặp phải. Nếu nhóm chưa gặp lỗi nào
-     thì ghi rõ "chưa gặp" — KHÔNG được bịa lỗi giả. -->
-
----
-
-## 4. Phương pháp kiểm chứng kết quả AI
-
-<!-- Liệt kê các cách nhóm dùng để đảm bảo code/ kết quả từ AI là đúng.
-     Ví dụ: chạy pipeline 2 lần so sánh số; kiểm tra vài dòng dữ liệu thủ công;
-    đối chiếu với tài liệu thư viện; so sánh KPI với con số công bố của Inside Airbnb... -->
-
-- **Cách 1 — Kiểm tra tính tái lập (reproducibility):** chạy lại script chọn mẫu nhiều lần với cùng `seed = 42` → ra đúng cùng bộ review 1.000/1.500.
-- **Cách 2 — Đối chiếu nhiều nguồn:** so khớp `review_id` với raw bằng hai cách (so chuỗi trực tiếp + so hash); kiểm tra số dòng, số cột, `dtype` cột ID để chắc chắn không trùng lệch.
-- **Cách 3 — Kiểm chứng cấu trúc file:** file mẫu phải đúng số dòng (1.000 / 1.500 / 2.500), ID duy nhất, không trùng giữa hai nhóm, có đủ comment và không comment rỗng.
-- **Cách 4 — Kiểm tra tính ổn định dữ liệu:** xác nhận `comment`/`date` của cùng `review_id` không đổi qua các snapshot (so toàn bộ ~5,2 triệu cặp ID chung, 0 thay đổi).
-- **Cách 5 — So sánh với lý thuyết:** đối chiếu công thức sai số biên và kết quả KPI với định nghĩa trong `config` / Inside Airbnb.
-
-<!-- TODO: Điền các cách kiểm chứng cụ thể của nhóm. -->
-
----
-
-### Bổ sung sử dụng AI ngày 2026-11-15
-
-- **Yêu cầu của người dùng:** "bây giờ trước hết hãy sửa ID, thứ 2 là thống nhất
-  lại nhãn. Ngoài ra hãy làm rõ lại vấn đề thứ 2" (vấn đề lấy mẫu và đánh giá LLM).
-- **Thực hiện:** Codex khôi phục ID bằng nội dung khớp chính xác và duy nhất,
-  giữ nguyên 100 nhãn và nội dung gán tay; đưa nhãn chung vào `src/sentiment.py`;
-  bổ sung quy tắc mixed cho baseline và abstain khi không đủ tín hiệu; cập nhật
-  schema/prompt LLM, kiểm tra nhãn/ID và số review được chấm trong evaluator;
-  bổ sung nltk vào requirements theo phiên bản đang cài trong môi trường.
-- **Kiểm chứng do Codex thực hiện:** so CSV trước/sau với bản HEAD, đúng 63 ID
-  thay đổi, giữ nguyên nhãn/nội dung/thứ tự; kiểm tra 100 ID duy nhất, khớp nguồn;
-  chạy 8 kiểm thử bằng unittest và chạy lại baseline trên 2.500 review, evaluate
-  trên đủ 100 nhãn tay. Không gọi API LLM và không thay cách lấy mẫu hiện tại.
-- **Giới hạn:** mixed của baseline là heuristic VADER, cần nhóm xem lại các lỗi
-  thực tế; 100 nhãn tay chỉ có 1 nhãn neg. Cache LLM cũ không khớp model/prompt
-  hiện tại nên không được dùng để kết luận chất lượng LLM. Chi tiết và số liệu
-  được sinh lại trong `reports/` khi chạy pipeline.
-
-### Bổ sung sử dụng AI ngày 2026-11-16
-
-- **Yêu cầu:** Thêm boxplot phân bố giá theo loại phòng trong `src/viz.py`.
-- **Thực hiện:** Thêm `plot_price_by_room_type()` và nhóm cấu hình
-  `price_by_room_type`; chỉ đọc listings gốc của snapshot mới nhất trong YAML.
-  Dùng lại `parse_price()`, không điền giá thiếu, chỉ vẽ giá dương. Ghi số
-  listing có giá hợp lệ/tổng listing theo loại phòng; loại phòng thiếu nhãn
-  được ghi `Unknown`. Trục giá dùng thang log và giữ các điểm ngoại lệ.
-- **Kiểm chứng:** Chạy `run()` với CSV gzip giả lập trong thư mục tạm,
-  kiểm tra chỉ dùng snapshot mới nhất, chuyển đổi/lọc giá, mẫu số theo nhóm,
-  nhãn trục và xuất PNG. Kiểm tra trường hợp mọi giá đều thiếu hoặc thiếu
-  file snapshot mới nhất: bỏ qua hình, không dùng giá snapshot cũ thay thế.
-  Kiểm tra cú pháp Python, đọc YAML và `git diff --check` đều đạt.
-- **Giới hạn:** Chưa xuất hình từ dữ liệu thật vì hiện không có file
-  `data/raw/lisbon/2026-06-23/listings.csv.gz` trong workspace.
-
-### Bổ sung sử dụng AI ngày 2026-11-19
-
-- Nhóm yêu cầu thêm phân vị giá, chỉ số giá và hình trước và sau QA cho trung vị, trung bình và occupancy.
-- Codex thêm P75, P90, IQR và chỉ số trung vị lấy snapshot đầu bằng 100. Quy tắc `price_range` chỉ lọc các thống kê giá. Bảng `qa_kpi_comparison.csv` ghi giá trị và cỡ mẫu trước và sau QA. Codex bỏ `negative_review_share` khỏi bảng KPI thị trường vì cache LLM dùng mẫu review riêng.
-- Codex chạy KPI cho bốn snapshot Lisbon từ dữ liệu gốc và quyết định QA hiện có, xuất hình và chạy bộ kiểm thử.
-
-### Khám phá dữ liệu Lisbon ngày 2026-11-19
-
-Codex lưu luận điểm đã chốt về mùa vụ review trong `reports/analysis_stack.md`, cùng số liệu và cách chọn nhóm listing. Codex tính lại tỷ trọng listing theo số lượng listing của host và phân bố số đêm tối thiểu trên bốn snapshot Lisbon, dùng các quyết định QA của dự án và kiểm tra thay đổi điều kiện đặt chỗ trên cùng các ID listing.
-
-### Tổng hợp phân tích Lisbon ngày 2026-11-20
-
-Codex đối chiếu số đêm tối thiểu trên cùng listing và chia theo quy mô host. Kết quả và đoạn diễn giải đề xuất nằm ở mục 04 của `reports/analysis_stack.md`.
-
-### Kiểm tra bằng chứng về khách ở ngắn ngày ngày 2026-11-20
-
-Codex ghép listing Lisbon theo ID qua hai snapshot và đối chiếu số đêm tối thiểu trên cùng ngày đến. Codex rà soát từ khóa trong mô tả rồi kiểm tra một trường hợp chuyển từ quảng bá kỳ ở dài sang kỳ ở ngắn. Phương pháp và số liệu nằm ở mục 05 của `reports/analysis_stack.md`.
-
-## 5. Cam kết
-
-Yêu cầu tiếp theo ngày 2026-11-15: "vậy hãy để max review là 2500 đi, để đảm bảo
-review đủ". Codex đã đổi `llm.max_reviews` từ 1.000 lên 2.500 và kiểm tra bước
-làm sạch/chọn mẫu: giữ đủ 2.500 ID duy nhất, trong đó có 100/100 ID gán tay.
-Không gọi Gemini API trong lần chỉnh cấu hình này.
-
-Chúng tôi cam kết nội dung file này là **trung thực và đầy đủ**. Chúng tôi hiểu rằng
-khai báo sai việc sử dụng AI có thể bị xem là vi phạm quy định học thuật của trường.
-
-### Cập nhật KPI và biểu đồ Lisbon ngày 2026-11-20
-
-Codex sửa `src/kpi.py`, `src/viz.py` và `configs/lisbon.yaml` để tái lập các luận điểm về mùa vụ review, quy mô host và số đêm tối thiểu từ pipeline. Các KPI lưu cả cỡ mẫu cho các phép so sánh và các biểu đồ LLM chỉ dùng cache khớp model và phiên bản prompt. Kiểm tra trên bốn snapshot Lisbon bằng chế độ `--skip-llm`.
+1. Đọc lại cấu trúc dữ liệu và cấu hình trước khi chấp nhận thay đổi do AI đề xuất.
+2. Kiểm tra kiểu dữ liệu, tên cột, ID, số dòng và các giá trị biên bằng dữ liệu thật hoặc dữ liệu giả lập nhỏ.
+3. Đối chiếu công thức KPI với định nghĩa trong code và tài liệu của nguồn dữ liệu.
+4. Chạy lại pipeline với `seed = 42` để kiểm tra tính tái lập của bước chọn mẫu.
+5. Kiểm tra 2.500 review có ID duy nhất, trong đó 300 review được gán nhãn tay đều thuộc đúng bộ mẫu này.
+6. Kiểm tra cache LLM theo `model`, `prompt_version`, `review_id` và nội dung đầu vào trước khi đánh giá.
+7. Tính accuracy và macro-F1 trên cùng 300 nhãn tay cho cả LLM và baseline.
+8. Kiểm tra số trang PDF, nội dung chú thích, đơn vị đo và sự khớp giữa figure với bảng số liệu.
+
+## 7. Trạng thái đánh giá hiện tại
+
+- Mẫu phân tích gồm 2.500 review, phân tầng theo bốn snapshot Lisbon. Mẫu này mô tả bộ review được chọn, không đại diện ngẫu nhiên cho toàn bộ review của thành phố.
+- Model LLM là `gemini-3.5-flash-lite`, dùng prompt version `airbnb-review-analysis-v3-labels`.
+- Bộ nhãn tay gồm 300 review trong chính mẫu 2.500 review, chia đều 75 review mỗi snapshot. Phân bố nhãn là 209 `pos`, 50 `mixed` và 41 `neg`.
+- LLM đạt accuracy `0,890` và macro-F1 `0,846` trên 300 review.
+- Baseline đạt accuracy `0,503` và macro-F1 `0,366` trên cùng 300 review.
+- Kết quả hiện tại ủng hộ việc dùng LLM cho bước gán nhãn cảm xúc trong pipeline này. Baseline vẫn có giá trị như một phương án rẻ, ổn định và có thể chạy phủ toàn bộ mẫu.
+- Kết luận chỉ áp dụng cho thiết kế mẫu, quy tắc nhãn và bộ kiểm tra hiện tại. Không suy rộng thành khẳng định LLM luôn tốt hơn trong mọi dữ liệu hoặc mọi ngôn ngữ.
+
+## 8. Cam kết
+
+Nhóm cam kết ghi trung thực những lần sử dụng AI có ảnh hưởng đến sản phẩm. AI chỉ đóng vai trò hỗ trợ lập trình, kiểm tra và diễn giải. Nhóm chịu trách nhiệm kiểm tra lại mã nguồn, dữ liệu, phép tính và kết luận trước khi nộp.
