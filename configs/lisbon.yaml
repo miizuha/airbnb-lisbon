@@ -122,7 +122,6 @@ kpi:
       description: "Doanh thu ước tính trung vị trong 365 ngày theo loại hình"
 
 llm:
-  # TODO: Điền model Gemini nhóm đăng ký dùng (ví dụ gemini-2.0-flash)
   model: "gemini-3.5-flash-lite"
   # JSON response schema dùng API v1beta.
   api_version: "v1beta"
