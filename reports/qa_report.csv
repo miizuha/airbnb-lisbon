@@ -1,0 +1,149 @@
+city,rule,table,snapshot,passed,n_violations,decision,details
+lisbon,missing_columns,listings.csv.gz,2025-09-21,True,0,giữ,Đủ cột bắt buộc
+lisbon,row_count,listings.csv.gz,2025-09-21,True,0,giữ,Số dòng: 25449
+lisbon,id_uniqueness,listings.csv.gz,2025-09-21,True,0,giữ,"trùng=0 (vd: []), rỗng=0"
+lisbon,price_range,listings.csv.gz,2025-09-21,False,3615,loại khỏi KPI,"NaN=3579, <=0=0, >11,084=36"
+lisbon,neighbourhood_not_blank,listings.csv.gz,2025-09-21,True,0,giữ,rỗng=0
+lisbon,room_type_valid,listings.csv.gz,2025-09-21,True,0,giữ,"giá trị hợp lệ=['Entire home/apt', 'Hotel room', 'Private room', 'Shared room'], vi phạm=0"
+lisbon,minimum_nights_valid,listings.csv.gz,2025-09-21,True,0,giữ,minimum_nights vi phạm=0
+lisbon,maximum_nights_valid,listings.csv.gz,2025-09-21,True,0,giữ,maximum_nights vi phạm=0
+lisbon,nights_range_consistent,listings.csv.gz,2025-09-21,False,1,loại khỏi KPI,minimum_nights > maximum_nights=1
+lisbon,accommodates_valid,listings.csv.gz,2025-09-21,True,0,giữ,accommodates vi phạm=0
+lisbon,bedrooms_nonnegative,listings.csv.gz,2025-09-21,True,0,giữ,bedrooms vi phạm=0
+lisbon,beds_nonnegative,listings.csv.gz,2025-09-21,True,0,giữ,beds vi phạm=0
+lisbon,latitude_valid,listings.csv.gz,2025-09-21,True,0,giữ,latitude vi phạm=0
+lisbon,longitude_valid,listings.csv.gz,2025-09-21,True,0,giữ,longitude vi phạm=0
+lisbon,review_scores_rating_valid,listings.csv.gz,2025-09-21,True,0,giữ,review_scores_rating vi phạm=0
+lisbon,number_of_reviews_valid,listings.csv.gz,2025-09-21,True,0,giữ,number_of_reviews vi phạm=0
+lisbon,review_dates_consistent,listings.csv.gz,2025-09-21,True,0,giữ,first_review > last_review=0
+lisbon,missing_columns,calendar.csv.gz,2025-09-21,True,0,giữ,Đủ cột bắt buộc
+lisbon,row_count,calendar.csv.gz,2025-09-21,True,0,giữ,Số dòng: 9288887
+lisbon,calendar_listing_id_not_blank,calendar.csv.gz,2025-09-21,True,0,giữ,vi phạm=0
+lisbon,calendar_date_valid,calendar.csv.gz,2025-09-21,True,0,giữ,vi phạm=0
+lisbon,calendar_available_valid,calendar.csv.gz,2025-09-21,True,0,giữ,vi phạm=0
+lisbon,calendar_price_valid,calendar.csv.gz,2025-09-21,True,0,giữ,vi phạm=0
+lisbon,calendar_nights_consistent,calendar.csv.gz,2025-09-21,False,7,loại khỏi KPI,vi phạm=7
+lisbon,calendar_unique_listing_date,calendar.csv.gz,2025-09-21,True,0,giữ,vi phạm=0
+lisbon,calendar_date_coverage,calendar.csv.gz,2025-09-21,True,0,giữ,listing thiếu 365 ngày=0/25449
+lisbon,listing_reference_exists,calendar.csv.gz,2025-09-21,True,0,giữ,listing_id không có trong listings=0
+lisbon,missing_columns,reviews.csv.gz,2025-09-21,True,0,giữ,Đủ cột bắt buộc
+lisbon,row_count,reviews.csv.gz,2025-09-21,True,0,giữ,Số dòng: 1763341
+lisbon,id_uniqueness,reviews.csv.gz,2025-09-21,True,0,giữ,"trùng=0 (vd: []), rỗng=0"
+lisbon,duplicate_reviews,reviews.csv.gz,2025-09-21,False,2,loại khỏi KPI,"trùng id=0, trùng nội dung(['listing_id', 'reviewer_id', 'date', 'comments'])=2"
+lisbon,review_listing_id_not_blank,reviews.csv.gz,2025-09-21,True,0,giữ,rỗng=0
+lisbon,review_date_valid,reviews.csv.gz,2025-09-21,True,0,giữ,ngày không hợp lệ=0
+lisbon,review_date_not_future,reviews.csv.gz,2025-09-21,False,133,loại khỏi KPI,review sau snapshot=133
+lisbon,reviewer_id_not_blank,reviews.csv.gz,2025-09-21,True,0,giữ,rỗng=0
+lisbon,review_comments_completeness,reviews.csv.gz,2025-09-21,True,119,giữ,"rỗng=119/1763341 (0.01%), ngưỡng=10.00%"
+lisbon,listing_reference_exists,reviews.csv.gz,2025-09-21,True,0,giữ,listing_id không có trong listings=0
+lisbon,missing_columns,listings.csv.gz,2025-12-25,True,0,giữ,Đủ cột bắt buộc
+lisbon,row_count,listings.csv.gz,2025-12-25,True,0,giữ,Số dòng: 25277; snapshot trước: 25449 (thay đổi -0.7%)
+lisbon,id_uniqueness,listings.csv.gz,2025-12-25,True,0,giữ,"trùng=0 (vd: []), rỗng=0"
+lisbon,price_range,listings.csv.gz,2025-12-25,False,25277,loại khỏi KPI,Không có giá hợp lệ nào
+lisbon,neighbourhood_not_blank,listings.csv.gz,2025-12-25,True,0,giữ,rỗng=0
+lisbon,room_type_valid,listings.csv.gz,2025-12-25,True,0,giữ,"giá trị hợp lệ=['Entire home/apt', 'Hotel room', 'Private room', 'Shared room'], vi phạm=0"
+lisbon,minimum_nights_valid,listings.csv.gz,2025-12-25,False,9,loại khỏi KPI,minimum_nights vi phạm=9
+lisbon,maximum_nights_valid,listings.csv.gz,2025-12-25,False,9,loại khỏi KPI,maximum_nights vi phạm=9
+lisbon,nights_range_consistent,listings.csv.gz,2025-12-25,True,0,giữ,minimum_nights > maximum_nights=0
+lisbon,accommodates_valid,listings.csv.gz,2025-12-25,True,0,giữ,accommodates vi phạm=0
+lisbon,bedrooms_nonnegative,listings.csv.gz,2025-12-25,True,0,giữ,bedrooms vi phạm=0
+lisbon,beds_nonnegative,listings.csv.gz,2025-12-25,True,0,giữ,beds vi phạm=0
+lisbon,latitude_valid,listings.csv.gz,2025-12-25,True,0,giữ,latitude vi phạm=0
+lisbon,longitude_valid,listings.csv.gz,2025-12-25,True,0,giữ,longitude vi phạm=0
+lisbon,review_scores_rating_valid,listings.csv.gz,2025-12-25,True,0,giữ,review_scores_rating vi phạm=0
+lisbon,number_of_reviews_valid,listings.csv.gz,2025-12-25,True,0,giữ,number_of_reviews vi phạm=0
+lisbon,review_dates_consistent,listings.csv.gz,2025-12-25,True,0,giữ,first_review > last_review=0
+lisbon,missing_columns,calendar.csv.gz,2025-12-25,True,0,giữ,Đủ cột bắt buộc
+lisbon,row_count,calendar.csv.gz,2025-12-25,True,0,giữ,Số dòng: 9226112; snapshot trước: 9288887 (thay đổi -0.7%)
+lisbon,calendar_listing_id_not_blank,calendar.csv.gz,2025-12-25,True,0,giữ,vi phạm=0
+lisbon,calendar_date_valid,calendar.csv.gz,2025-12-25,True,0,giữ,vi phạm=0
+lisbon,calendar_available_valid,calendar.csv.gz,2025-12-25,True,0,giữ,vi phạm=0
+lisbon,calendar_price_valid,calendar.csv.gz,2025-12-25,True,0,giữ,vi phạm=0
+lisbon,calendar_nights_consistent,calendar.csv.gz,2025-12-25,False,7,loại khỏi KPI,vi phạm=7
+lisbon,calendar_unique_listing_date,calendar.csv.gz,2025-12-25,True,0,giữ,vi phạm=0
+lisbon,calendar_date_coverage,calendar.csv.gz,2025-12-25,True,0,giữ,listing thiếu 365 ngày=0/25277
+lisbon,listing_reference_exists,calendar.csv.gz,2025-12-25,True,0,giữ,listing_id không có trong listings=0
+lisbon,missing_columns,reviews.csv.gz,2025-12-25,True,0,giữ,Đủ cột bắt buộc
+lisbon,row_count,reviews.csv.gz,2025-12-25,True,0,giữ,Số dòng: 1814844; snapshot trước: 1763341 (thay đổi +2.9%)
+lisbon,id_uniqueness,reviews.csv.gz,2025-12-25,True,0,giữ,"trùng=0 (vd: []), rỗng=0"
+lisbon,duplicate_reviews,reviews.csv.gz,2025-12-25,False,2,loại khỏi KPI,"trùng id=0, trùng nội dung(['listing_id', 'reviewer_id', 'date', 'comments'])=2"
+lisbon,review_listing_id_not_blank,reviews.csv.gz,2025-12-25,True,0,giữ,rỗng=0
+lisbon,review_date_valid,reviews.csv.gz,2025-12-25,True,0,giữ,ngày không hợp lệ=0
+lisbon,review_date_not_future,reviews.csv.gz,2025-12-25,False,22,loại khỏi KPI,review sau snapshot=22
+lisbon,reviewer_id_not_blank,reviews.csv.gz,2025-12-25,True,0,giữ,rỗng=0
+lisbon,review_comments_completeness,reviews.csv.gz,2025-12-25,True,123,giữ,"rỗng=123/1814844 (0.01%), ngưỡng=10.00%"
+lisbon,listing_reference_exists,reviews.csv.gz,2025-12-25,True,0,giữ,listing_id không có trong listings=0
+lisbon,missing_columns,listings.csv.gz,2026-03-26,True,0,giữ,Đủ cột bắt buộc
+lisbon,row_count,listings.csv.gz,2026-03-26,True,0,giữ,Số dòng: 24950; snapshot trước: 25277 (thay đổi -1.3%)
+lisbon,id_uniqueness,listings.csv.gz,2026-03-26,True,0,giữ,"trùng=0 (vd: []), rỗng=0"
+lisbon,price_range,listings.csv.gz,2026-03-26,False,3496,loại khỏi KPI,"NaN=3484, <=0=0, >10,272=12"
+lisbon,neighbourhood_not_blank,listings.csv.gz,2026-03-26,True,0,giữ,rỗng=0
+lisbon,room_type_valid,listings.csv.gz,2026-03-26,True,0,giữ,"giá trị hợp lệ=['Entire home/apt', 'Hotel room', 'Private room', 'Shared room'], vi phạm=0"
+lisbon,minimum_nights_valid,listings.csv.gz,2026-03-26,False,18,loại khỏi KPI,minimum_nights vi phạm=18
+lisbon,maximum_nights_valid,listings.csv.gz,2026-03-26,False,18,loại khỏi KPI,maximum_nights vi phạm=18
+lisbon,nights_range_consistent,listings.csv.gz,2026-03-26,True,0,giữ,minimum_nights > maximum_nights=0
+lisbon,accommodates_valid,listings.csv.gz,2026-03-26,True,0,giữ,accommodates vi phạm=0
+lisbon,bedrooms_nonnegative,listings.csv.gz,2026-03-26,True,0,giữ,bedrooms vi phạm=0
+lisbon,beds_nonnegative,listings.csv.gz,2026-03-26,True,0,giữ,beds vi phạm=0
+lisbon,latitude_valid,listings.csv.gz,2026-03-26,True,0,giữ,latitude vi phạm=0
+lisbon,longitude_valid,listings.csv.gz,2026-03-26,True,0,giữ,longitude vi phạm=0
+lisbon,review_scores_rating_valid,listings.csv.gz,2026-03-26,True,0,giữ,review_scores_rating vi phạm=0
+lisbon,number_of_reviews_valid,listings.csv.gz,2026-03-26,True,0,giữ,number_of_reviews vi phạm=0
+lisbon,review_dates_consistent,listings.csv.gz,2026-03-26,True,0,giữ,first_review > last_review=0
+lisbon,missing_columns,calendar.csv.gz,2026-03-26,True,0,giữ,Đủ cột bắt buộc
+lisbon,row_count,calendar.csv.gz,2026-03-26,True,0,giữ,Số dòng: 9106879; snapshot trước: 9226112 (thay đổi -1.3%)
+lisbon,calendar_listing_id_not_blank,calendar.csv.gz,2026-03-26,True,0,giữ,vi phạm=0
+lisbon,calendar_date_valid,calendar.csv.gz,2026-03-26,True,0,giữ,vi phạm=0
+lisbon,calendar_available_valid,calendar.csv.gz,2026-03-26,True,0,giữ,vi phạm=0
+lisbon,calendar_nights_consistent,calendar.csv.gz,2026-03-26,False,286,loại khỏi KPI,vi phạm=286
+lisbon,calendar_unique_listing_date,calendar.csv.gz,2026-03-26,True,0,giữ,vi phạm=0
+lisbon,calendar_price_valid,calendar.csv.gz,2026-03-26,True,0,giữ,Bỏ qua: thiếu cột price
+lisbon,calendar_date_coverage,calendar.csv.gz,2026-03-26,True,0,giữ,listing thiếu 365 ngày=0/24950
+lisbon,listing_reference_exists,calendar.csv.gz,2026-03-26,True,0,giữ,listing_id không có trong listings=0
+lisbon,missing_columns,reviews.csv.gz,2026-03-26,True,0,giữ,Đủ cột bắt buộc
+lisbon,row_count,reviews.csv.gz,2026-03-26,True,0,giữ,Số dòng: 1831862; snapshot trước: 1814844 (thay đổi +0.9%)
+lisbon,id_uniqueness,reviews.csv.gz,2026-03-26,True,0,giữ,"trùng=0 (vd: []), rỗng=0"
+lisbon,duplicate_reviews,reviews.csv.gz,2026-03-26,False,2,loại khỏi KPI,"trùng id=0, trùng nội dung(['listing_id', 'reviewer_id', 'date', 'comments'])=2"
+lisbon,review_listing_id_not_blank,reviews.csv.gz,2026-03-26,True,0,giữ,rỗng=0
+lisbon,review_date_valid,reviews.csv.gz,2026-03-26,True,0,giữ,ngày không hợp lệ=0
+lisbon,review_date_not_future,reviews.csv.gz,2026-03-26,False,1061,loại khỏi KPI,review sau snapshot=1061
+lisbon,reviewer_id_not_blank,reviews.csv.gz,2026-03-26,True,0,giữ,rỗng=0
+lisbon,review_comments_completeness,reviews.csv.gz,2026-03-26,True,127,giữ,"rỗng=127/1831862 (0.01%), ngưỡng=10.00%"
+lisbon,listing_reference_exists,reviews.csv.gz,2026-03-26,True,0,giữ,listing_id không có trong listings=0
+lisbon,missing_columns,listings.csv.gz,2026-06-23,True,0,giữ,Đủ cột bắt buộc
+lisbon,row_count,listings.csv.gz,2026-06-23,True,0,giữ,Số dòng: 24876; snapshot trước: 24950 (thay đổi -0.3%)
+lisbon,id_uniqueness,listings.csv.gz,2026-06-23,True,0,giữ,"trùng=0 (vd: []), rỗng=0"
+lisbon,price_range,listings.csv.gz,2026-06-23,False,2252,loại khỏi KPI,"NaN=2240, <=0=0, >10,271=12"
+lisbon,neighbourhood_not_blank,listings.csv.gz,2026-06-23,True,0,giữ,rỗng=0
+lisbon,room_type_valid,listings.csv.gz,2026-06-23,True,0,giữ,"giá trị hợp lệ=['Entire home/apt', 'Hotel room', 'Private room', 'Shared room'], vi phạm=0"
+lisbon,minimum_nights_valid,listings.csv.gz,2026-06-23,False,1,loại khỏi KPI,minimum_nights vi phạm=1
+lisbon,maximum_nights_valid,listings.csv.gz,2026-06-23,False,1,loại khỏi KPI,maximum_nights vi phạm=1
+lisbon,nights_range_consistent,listings.csv.gz,2026-06-23,False,1,loại khỏi KPI,minimum_nights > maximum_nights=1
+lisbon,accommodates_valid,listings.csv.gz,2026-06-23,True,0,giữ,accommodates vi phạm=0
+lisbon,bedrooms_nonnegative,listings.csv.gz,2026-06-23,True,0,giữ,bedrooms vi phạm=0
+lisbon,beds_nonnegative,listings.csv.gz,2026-06-23,True,0,giữ,beds vi phạm=0
+lisbon,latitude_valid,listings.csv.gz,2026-06-23,True,0,giữ,latitude vi phạm=0
+lisbon,longitude_valid,listings.csv.gz,2026-06-23,True,0,giữ,longitude vi phạm=0
+lisbon,review_scores_rating_valid,listings.csv.gz,2026-06-23,True,0,giữ,review_scores_rating vi phạm=0
+lisbon,number_of_reviews_valid,listings.csv.gz,2026-06-23,True,0,giữ,number_of_reviews vi phạm=0
+lisbon,review_dates_consistent,listings.csv.gz,2026-06-23,True,0,giữ,first_review > last_review=0
+lisbon,missing_columns,calendar.csv.gz,2026-06-23,True,0,giữ,Đủ cột bắt buộc
+lisbon,row_count,calendar.csv.gz,2026-06-23,True,0,giữ,Số dòng: 9092881; snapshot trước: 9106879 (thay đổi -0.2%)
+lisbon,calendar_listing_id_not_blank,calendar.csv.gz,2026-06-23,True,0,giữ,vi phạm=0
+lisbon,calendar_date_valid,calendar.csv.gz,2026-06-23,True,0,giữ,vi phạm=0
+lisbon,calendar_available_valid,calendar.csv.gz,2026-06-23,True,0,giữ,vi phạm=0
+lisbon,calendar_nights_consistent,calendar.csv.gz,2026-06-23,False,551,loại khỏi KPI,vi phạm=551
+lisbon,calendar_unique_listing_date,calendar.csv.gz,2026-06-23,True,0,giữ,vi phạm=0
+lisbon,calendar_price_valid,calendar.csv.gz,2026-06-23,True,0,giữ,Bỏ qua: thiếu cột price
+lisbon,calendar_date_coverage,calendar.csv.gz,2026-06-23,True,0,giữ,listing thiếu 365 ngày=0/24912
+lisbon,listing_reference_exists,calendar.csv.gz,2026-06-23,False,13140,loại khỏi KPI,listing_id không có trong listings=13140
+lisbon,missing_columns,reviews.csv.gz,2026-06-23,True,0,giữ,Đủ cột bắt buộc
+lisbon,row_count,reviews.csv.gz,2026-06-23,True,0,giữ,Số dòng: 1886932; snapshot trước: 1831862 (thay đổi +3.0%)
+lisbon,id_uniqueness,reviews.csv.gz,2026-06-23,True,0,giữ,"trùng=0 (vd: []), rỗng=0"
+lisbon,duplicate_reviews,reviews.csv.gz,2026-06-23,False,4,loại khỏi KPI,"trùng id=0, trùng nội dung(['listing_id', 'reviewer_id', 'date', 'comments'])=4"
+lisbon,review_listing_id_not_blank,reviews.csv.gz,2026-06-23,True,0,giữ,rỗng=0
+lisbon,review_date_valid,reviews.csv.gz,2026-06-23,True,0,giữ,ngày không hợp lệ=0
+lisbon,review_date_not_future,reviews.csv.gz,2026-06-23,False,316,loại khỏi KPI,review sau snapshot=316
+lisbon,reviewer_id_not_blank,reviews.csv.gz,2026-06-23,True,0,giữ,rỗng=0
+lisbon,review_comments_completeness,reviews.csv.gz,2026-06-23,True,140,giữ,"rỗng=140/1886932 (0.01%), ngưỡng=10.00%"
+lisbon,listing_reference_exists,reviews.csv.gz,2026-06-23,False,195,loại khỏi KPI,listing_id không có trong listings=195

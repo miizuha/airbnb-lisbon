@@ -1,0 +1,17 @@
+{
+  "generated_at_utc": "2026-11-28T14:39:12.929951+00:00",
+  "model": "gemini-3.5-flash-lite",
+  "prompt_version": "airbnb-review-analysis-v3-labels",
+  "selected_reviews": 2500,
+  "completed_reviews": 2500,
+  "failed_reviews": 0,
+  "input_tokens": 228519,
+  "output_tokens": 251673,
+  "total_tokens": 480192,
+  "estimated_cost_usd": 0.6977382,
+  "max_cost_usd": 5.0,
+  "input_price_usd_per_1m_tokens": 0.3,
+  "output_price_usd_per_1m_tokens": 2.5,
+  "pricing_basis": "Estimated Gemini API Standard paid-tier rates; verify current tier and Google billing",
+  "stopped_by_budget": false
+}
